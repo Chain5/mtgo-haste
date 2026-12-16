@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Google.FlatBuffers;
 using Haste.Protocol;
 using WotC.MtGO.Client.Model;
@@ -21,6 +22,7 @@ public sealed class GameReader(IGame _game)
     private Dictionary<int, (PlayerT Player, byte[] Bytes)> _players = [];
     private Dictionary<int, (CardT Card, byte[] Bytes)> _cards = [];
     private ulong _sequence;
+    private bool _canSpellsCostLess; // because of something on the battlefield
 
     /// <summary>
     /// The last update that changed the prompt or a card. Who has seen it knows what they are answering to: after it, only
@@ -48,7 +50,10 @@ public sealed class GameReader(IGame _game)
             .ToDictionary(player => (int)player.Seat, player => (player, ToBytes(Player.Pack(_builder, player))));
         Dictionary<int, (CardT Card, byte[] Bytes)> cards = [];
         int nextRevealedId = -1;
-        foreach (IGameCard gameCard in GameCapture.ReadCards(_game))
+        List<IGameCard> gameCards = GameCapture.ReadCards(_game).ToList();
+        _canSpellsCostLess = gameCards.Any(gameCard => gameCard.Zone?.CardZone == CardZone.Battlefield && !gameCard.IsFaceDown
+            && ActionCosts.CanMakeOthersCheaper(gameCard));
+        foreach (IGameCard gameCard in gameCards)
         {
             CardT card = ReadCard(gameCard);
             card.Id = card.Id >= 0 ? card.Id : nextRevealedId--; // MTGO gives -1 to every revealed card
@@ -85,6 +90,18 @@ public sealed class GameReader(IGame _game)
         Enum.TryParse(mtgoValue.ToString(), out TProtocol protocolValue) && Enum.IsDefined(typeof(TProtocol), protocolValue)
             ? protocolValue
             : default;
+
+    // PlusOnePlusZero is +1/+0.
+    private static string NameOf(WotC.MtGO.Client.Model.Play.Counter counter)
+    {
+        Match match = Regex.Match(counter.ToString(), "^(Plus|Minus)(Zero|One|Two)(Plus|Minus)(Zero|One|Two)$");
+        if (!match.Success)
+            return counter.ToString().ToLowerInvariant();
+
+        string Half(int group) => (match.Groups[group].Value == "Plus" ? "+" : "-")
+            + (match.Groups[group + 1].Value switch { "Zero" => 0, "One" => 1, _ => 2 });
+        return $"{Half(1)}/{Half(3)}";
+    }
 
     private byte[] ToBytes<T>(Offset<T> offset)
         where T : struct
@@ -167,7 +184,7 @@ public sealed class GameReader(IGame _game)
         card.Damage = gameCard.Damage;
         card.Loyalty = gameCard.Loyalty;
         card.Counters = gameCard.Counters?
-            .Select(counter => new CounterT { Name = counter.Key.ToString(), Count = counter.Value }).ToList() ?? [];
+            .Select(counter => new CounterT { Name = NameOf(counter.Key), Count = counter.Value }).ToList() ?? [];
         card.Associations = gameCard.Associations?
             .Where(association => association.AssociatedTarget is not null)
             .Select(association => new AssociationT
@@ -189,12 +206,26 @@ public sealed class GameReader(IGame _game)
             Name = gameAction.Name,
             IsDefault = gameAction.IsDefault,
             IsMana = cardAction?.IsManaAbility ?? false,
+            ManaCost = cardAction is null || _canSpellsCostLess ? "" : ActionCosts.ManaCostOf(cardAction),
             TargetSets = [],
             Modes = [],
+            Damage = [],
             Choices = choices.Count <= GameActions.MaxChoices ? choices : [],
             ConfirmText = GameActions.ConfirmTextOf(gameAction),
             MustUseMtgo = choices.Count > GameActions.MaxChoices || !GameActions.IsSupported(gameAction),
         };
+        if (gameAction is ICombatDamageAssignmentAction combatDamageAssignmentAction)
+        {
+            action.Name = "OK"; // MTGO gives it no name
+            action.IsDefault = true;
+            action.Damage = combatDamageAssignmentAction.Distributions.Select(distribution => new DamageShareT
+            {
+                TargetId = distribution.Target.Id,
+                Minimum = distribution.Minimum,
+                Maximum = distribution.Maximum,
+                Amount = distribution.Value,
+            }).ToList();
+        }
         if (cardAction is null)
             return action;
 

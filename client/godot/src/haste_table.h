@@ -1,11 +1,16 @@
 #pragma once
 
 #include <godot_cpp/classes/control.hpp>
+#include <godot_cpp/classes/color_rect.hpp>
 #include <godot_cpp/classes/input_event.hpp>
+#include <godot_cpp/classes/label.hpp>
+#include <godot_cpp/classes/texture_rect.hpp>
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
+#include "card_images.h"
 #include "card_view.h"
 #include "core/frame_reader.h"
 #include "core/inbox.h"
@@ -39,8 +44,17 @@ private:
     void handle(const Haste::Protocol::Envelope& envelope);
     void syncCards();
     void click(float x, float y);
+    void clickCard(std::int32_t cardId);
+    // False when there is no damage to divide there.
+    bool clickDamage(float x, float y);
+    void cancel();
+    void openPile(std::optional<Pile> pile, int firstRow = 0);
+    void showOpenPile(int childIndex);
     void sendCommand();
     void showInteraction();
+    void showPictures();
+    void updatePreview(double delta);
+    void drawPiles();
     void drawPlayer(const Haste::Protocol::PlayerT& player, const Rect& area);
     void drawPrompt(const Rect& area);
     const Rect& panelOf(const Haste::Protocol::PlayerT& player) const;
@@ -50,6 +64,17 @@ private:
     Interaction interaction_;
     TableLayout layout_;
     std::unordered_map<std::int32_t, CardView*> cardViews_; // owned by the scene tree
+    CardImages cardImages_;
+    std::unordered_set<std::int32_t> playableCardIds_;
+    std::optional<Pile> openPile_;
+    int pileRow_ = 0;
+    godot::ColorRect* pileBackground_ = nullptr; // behind the cards of the open pile; owned by the scene tree
+    godot::Label* pileTitle_ = nullptr; // its child
+    godot::TextureRect* preview_ = nullptr; // the card under the mouse, big; owned by the scene tree
+    godot::Vector2 mousePosition_ = {-1, -1};
+    std::int32_t hoveredCardId_ = 0;
+    double hoverSeconds_ = 0;
+    std::int32_t shownGameId_ = 0;
     bool hasChanged_ = false;
     double secondsSinceUpdate_ = 0;
     godot::String status_;

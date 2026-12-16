@@ -6,7 +6,7 @@
 namespace Haste.Protocol;
 
 // Bump on any change an older client or agent cannot read.
-enum ProtocolVersion : ushort { Current = 3 }
+enum ProtocolVersion : ushort { Current = 5 }
 
 enum GameStatus : ubyte { Unknown = 0, NotStarted, Started, Finished }
 
@@ -31,6 +31,7 @@ table Hello {
 
 // Something the player can do now: cast, attack, tap for mana, or answer a prompt ("Keep", "No Response").
 // The id is its place in the list of the card or prompt that carries it, and is valid only until that one changes.
+// New fields go at the end of a table: the recorded games stay readable.
 table Action {
   id: uint;
   name: string;
@@ -43,7 +44,14 @@ table Action {
   choices: [string]; // when not empty, the player must pick one: a color, a number, a player
   confirm_text: string; // when not empty, ask before doing it
   must_use_mtgo: bool; // not supported here yet: the player has to do it in MTGO
+  damage: [DamageShare]; // when not empty, the player divides combat damage, and the command says how in target_set 0
+  // The mana it costs, as MTGO writes it: "2G" is two and a green, "#rg-" a red or green. MTGO offers also what the player
+  // cannot pay. Empty when it costs nothing, or when it may cost less than is written.
+  mana_cost: string;
 }
+
+// The amount is what MTGO proposes. The player can move it, not change the sum.
+table DamageShare { target_id: int; minimum: int; maximum: int; amount: int; }
 
 table Mode { index: ubyte; text: string; }
 
@@ -95,6 +103,7 @@ table Player {
   mana: [Mana];
 }
 
+// The name is the printed one: "+1/+1", "charge".
 table Counter { name: string; count: int; }
 
 // MTGO's own words for the link, such as ActionTarget, TriggeringSource, AttackVictim, BlockingTarget.

@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "core/playable.h"
 #include "core/frame_reader.h"
 #include "core/frame_writer.h"
 #include "core/game_state.h"
@@ -196,6 +197,38 @@ void laysOutTheTable() {
     CHECK(placementOf(layout, 3).x == placementOf(layout, 2).x);
 }
 
+void opensAPile() {
+    protocol::UpdateT update;
+    update.is_snapshot = true;
+    for (std::int32_t id = 1; id <= 60; ++id) {
+        update.cards.push_back(makeCard(id, 0, protocol::Zone::Graveyard));
+        update.cards.back()->zone_seat = 2;
+    }
+    const haste::GameState gameState = stateOf(update);
+    const haste::Pile graveyard{2, false};
+    for (const float width : {900.0F, 1600.0F}) {
+        const haste::TableLayout top = haste::layoutTable(gameState, width, 900, graveyard, -1);
+        const haste::TableLayout bottom = haste::layoutTable(gameState, width, 900, graveyard, 1000);
+        CHECK(top.openPile && top.openPile->cardCount == 60 && top.openPile->firstRow == 0);
+        CHECK(top.cards[top.openPile->firstCard].cardId == 60); // the newest first
+        CHECK(bottom.openPile->firstRow == top.openPile->lastFirstRow && bottom.cards.back().cardId == 1);
+        for (const haste::CardPlacement& placement : top.cards) {
+            const haste::Rect& area = top.openPile->area;
+            CHECK(haste::contains(area, placement.x - placement.width / 2, placement.y - placement.height / 2));
+            CHECK(haste::contains(area, placement.x + placement.width / 2, placement.y + placement.height / 2));
+        }
+    }
+    CHECK(!haste::layoutTable(gameState, 1600, 900, haste::Pile{2, true}).openPile); // an empty one
+
+    const haste::TableLayout closed = haste::layoutTable(gameState, 1600, 900);
+    CHECK(closed.cards.size() > 4 && closed.cards.size() < 60 && closed.cards.back().cardId == 60); // the newest ones
+    const haste::Rect& pileArea = std::ranges::find(closed.piles, graveyard, &haste::PilePlace::pile)->area;
+    for (const haste::CardPlacement& placement : closed.cards) {
+        CHECK(haste::contains(pileArea, placement.x, placement.y - placement.height / 2));
+        CHECK(placement.y + placement.height / 2 <= pileArea.y + pileArea.height + 0.1F);
+    }
+}
+
 // One card with one action, and a prompt with OK.
 protocol::UpdateT tableWithAction(const protocol::ActionT& action) {
     protocol::UpdateT update;
@@ -227,10 +260,12 @@ void answersThePrompt() {
     interaction.pressDefault(gameState);
     const auto command = interaction.takeCommand();
     CHECK(command && command->card_id == 0 && command->action_id == 0);
+    CHECK(interaction.isWaitingFor(0) && !interaction.isWaitingFor(7));
 
     interaction.pressDefault(gameState); // a double click: the first OK has no answer yet
     CHECK(!interaction.takeCommand());
-    interaction.onTableChanged();
+    interaction.onTableChanged(gameState);
+    CHECK(!interaction.isWaiting());
     interaction.pressDefault(gameState);
     CHECK(interaction.takeCommand());
     interaction.advance(haste::Interaction::AnswerTimeoutSeconds); // no answer ever came
@@ -261,10 +296,10 @@ void choosesTargets() {
     CHECK(command->targets[0]->target_ids == std::vector<std::int32_t>{7});
     CHECK(command->targets[1]->target_set == 1 && command->targets[1]->target_ids == std::vector<std::int32_t>{0});
 
-    interaction.onTableChanged();
+    interaction.onTableChanged(gameState);
     interaction.clickCard(gameState, 20);
     interaction.clickCard(gameState, 7);
-    interaction.onTableChanged(); // the table moved under the player: start again
+    interaction.onTableChanged(gameState); // the table moved under the player: start again
     CHECK(!interaction.isLegalTarget(9) && interaction.timesChosen(7) == 0 && !interaction.takeCommand());
 }
 
@@ -287,6 +322,98 @@ void dividesDamage() {
     CHECK(interaction.timesChosen(7) == 2 && interaction.timesChosen(8) == 0);
     interaction.pressDefault(gameState);
     CHECK((interaction.takeCommand()->targets.at(0)->target_ids == std::vector<std::int32_t>{7, 9, 7}));
+}
+
+void dividesCombatDamage() {
+    const auto tableOf = [](std::int32_t bearMinimum) {
+        protocol::UpdateT update = tableWithAction({});
+        protocol::ActionT& ok = *update.game->prompt->options.back();
+        for (const std::int32_t targetId : {7, 9, 0}) { // two blockers, and the player behind them
+            ok.damage.push_back(std::make_unique<protocol::DamageShareT>());
+            ok.damage.back()->target_id = targetId;
+            ok.damage.back()->maximum = 3;
+        }
+        ok.damage[0]->minimum = bearMinimum;
+        ok.damage[0]->amount = 3;
+        return update;
+    };
+    const haste::GameState gameState = stateOf(tableOf(1));
+    haste::Interaction interaction;
+    interaction.onTableChanged(gameState);
+    using Damage = haste::Interaction::Damage;
+    CHECK((interaction.damageOn(7) == Damage{3, true, false}) && (interaction.damageOn(9) == Damage{0, false, false}));
+    interaction.changeDamage(9, 1); // all of it is assigned already
+    interaction.changeDamage(9, -1);
+    CHECK(interaction.damageOn(9)->amount == 0);
+    for (int click = 0; click < 5; ++click) {
+        interaction.changeDamage(7, -1); // down to its minimum
+    }
+    CHECK((interaction.damageOn(7) == Damage{1, false, true}));
+    CHECK(interaction.buttons(gameState).empty()); // not all of it is assigned
+    interaction.changeDamage(0, 1);
+    interaction.onTableChanged(gameState); // a clock or another card: the same question
+    interaction.changeDamage(9, 1);
+    CHECK((interaction.damageOn(0) == Damage{1, true, false}) && interaction.damageOn(9)->amount == 1);
+    interaction.pressDefault(gameState);
+    const auto command = interaction.takeCommand();
+    CHECK(command && command->targets.size() == 1);
+    std::vector<std::int32_t> targetIds = command->targets[0]->target_ids;
+    std::ranges::sort(targetIds);
+    CHECK((targetIds == std::vector<std::int32_t>{0, 7, 9}));
+
+    interaction.onTableChanged(stateOf(tableOf(0))); // the next attacker starts from its own proposal
+    CHECK(interaction.damageOn(7)->amount == 3);
+    interaction.onTableChanged(stateOf(tableWithAction({})));
+    CHECK(!interaction.damageOn(7));
+
+    const haste::Rect area = haste::layoutDamage(haste::CardPlacement{7, 100, 100, 60, 80, true});
+    CHECK(haste::damageArrowAt(area, 75, 100) == -1 && haste::damageArrowAt(area, 125, 100) == 1);
+    CHECK(haste::damageArrowAt(area, 100, 100) == 0 && haste::damageArrowAt(area, 75, 130) == 0);
+}
+
+// Whether a card with this cost is playable, with these mana abilities on the table, one card each, and this pool.
+bool isPlayable(const char* manaCost, const std::vector<std::vector<const char*>>& manaCards, int greenInPool = 0,
+                const char* name = "Cast") {
+    protocol::ActionT cast;
+    cast.name = name;
+    cast.mana_cost = manaCost;
+    protocol::UpdateT update = tableWithAction(cast);
+    std::int32_t cardId = 100;
+    for (const std::vector<const char*>& abilities : manaCards) {
+        update.cards.push_back(makeCard(cardId++, 0, protocol::Zone::Battlefield));
+        for (const char* ability : abilities) {
+            update.cards.back()->actions.push_back(std::make_unique<protocol::ActionT>());
+            update.cards.back()->actions.back()->name = ability;
+            update.cards.back()->actions.back()->is_mana = true;
+            update.cards.back()->actions.back()->mana_cost = ability[1] == '1' ? "1" : "";
+        }
+    }
+    update.players.push_back(std::make_unique<protocol::PlayerT>());
+    update.players.back()->seat = 1;
+    update.players.back()->is_local = true;
+    update.players.back()->mana.push_back(std::make_unique<protocol::ManaT>());
+    update.players.back()->mana.back()->color = protocol::Color::Green;
+    update.players.back()->mana.back()->amount = greenInPool;
+    const auto cardIds = haste::playableCardIds(stateOf(update));
+    CHECK(cardIds.size() == (cardIds.contains(20) ? 1 : 0)); // what only gives mana is never there
+    return cardIds.contains(20);
+}
+
+void knowsWhatCanBePaid() {
+    const std::vector<const char*> forest = {"{T}: Add {G}."};
+    const std::vector<const char*> mountain = {"{T}: Add {R}."};
+    const std::vector<const char*> both = {"{T}: Add {R}.", "{T}: Add {G}."};
+    const std::vector<const char*> filter = {"{1}, {T}: Add {R}.", "{1}, {T}: Add {G}."};
+
+    CHECK(!isPlayable("1G", {}) && !isPlayable("1G", {forest}) && isPlayable("1G", {forest, mountain}));
+    CHECK(!isPlayable("1G", {mountain, mountain}) && isPlayable("1G", {forest}, 1));
+    CHECK(isPlayable("RG", {both, forest}) && !isPlayable("RR", {both, forest})); // a land with two colors is one mana
+    CHECK(isPlayable("3", {{"{T}: Add {CC}."}, forest}) && !isPlayable("C", {forest}));
+    CHECK(isPlayable("R", {forest, filter}) && !isPlayable("1R", {forest, filter}) && !isPlayable("R", {filter}));
+    CHECK(isPlayable("#rg-", {forest}) && !isPlayable("#wu-", {forest}) && isPlayable("#gp-", {}));
+    CHECK(isPlayable("XR", {mountain}) && !isPlayable("a", {forest}) && isPlayable("B", {{"{T}: Add one mana of any color."}}));
+    CHECK(isPlayable("", {}) && isPlayable("?", {})); // when not sure, it is
+    CHECK(!isPlayable("", {}, 0, "Clear \"always yield\" choice."));
 }
 
 void choosesModes() {
@@ -325,6 +452,8 @@ void findsWhatIsUnderTheMouse() {
     CHECK(haste::cardAt(layout, 110, 100) == 2); // the one on top
     CHECK(haste::cardAt(layout, 120, 135) == 1); // above a tapped card, which is lower than it is wide
     CHECK(haste::cardAt(layout, 300, 300) == 0);
+    layout.openPile = {{}, {0, 0, 200, 200}, 1, 1};
+    CHECK(haste::cardAt(layout, 75, 100) == 0 && haste::cardAt(layout, 110, 100) == 2); // the open pile hides the table
 
     const haste::Rect area = {1300, 500, 300, 350};
     for (const std::size_t count : {1, 3, 25}) {
@@ -334,6 +463,18 @@ void findsWhatIsUnderTheMouse() {
             CHECK(haste::contains(area, button.x, button.y));
             CHECK(haste::contains(area, button.x + button.width - 1, button.y + button.height - 1));
             CHECK(std::ranges::count_if(buttons, [&](const haste::Rect& other) { return haste::contains(other, button.x, button.y); }) == 1);
+        }
+    }
+}
+
+void keepsThePreviewInTheWindow() {
+    const haste::Rect inNarrowWindow = haste::layoutPreview({1, 450, 800, 100, 140}, 0.73F, 900, 1600);
+    CHECK(!haste::contains(inNarrowWindow, 450, 800));
+    for (const float ratio : {0.73F, 1.4F}) {
+        for (const haste::CardPlacement& placement : {haste::CardPlacement{1, 50, 20, 100, 140}, {1, 1550, 880, 100, 140, true}}) {
+            const haste::Rect preview = haste::layoutPreview(placement, ratio, 1600, 900);
+            CHECK(preview.x >= 0 && preview.x + preview.width <= 1600 && preview.y >= 0 && preview.y + preview.height <= 900);
+            CHECK(!haste::contains(preview, placement.x, placement.y));
         }
     }
 }
@@ -458,9 +599,13 @@ int main(int argumentCount, char** arguments) {
         answersThePrompt();
         choosesTargets();
         dividesDamage();
+        dividesCombatDamage();
+        knowsWhatCanBePaid();
+        opensAPile();
         choosesModes();
         leavesToMtgoWhatItCannotDo();
         findsWhatIsUnderTheMouse();
+        keepsThePreviewInTheWindow();
         replaysAtThePaceOfTheGame();
         cleansThePromptText();
     }

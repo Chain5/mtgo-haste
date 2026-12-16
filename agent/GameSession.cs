@@ -7,7 +7,9 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using Haste.Protocol;
+using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Play;
+using WotC.MtGO.Client.Model.Play.Tournaments;
 
 namespace Haste.Agent;
 
@@ -147,11 +149,26 @@ internal sealed class GameSession(IGame _game)
         {
             _current = this;
             SendSnapshot(); // The update may not be the first of this game: the snapshot already includes it.
+            AgentLog.Guard(RequestDeckImages);
         }
         else if (_current == this)
         {
             PipeServer.Send(frame);
         }
+
+        if (_current == this)
+            update.Cards.ForEach(card => AgentLog.Guard(() => CardImages.Request(card.CatalogId)));
+    }
+
+    // Drawing a card takes a moment: done now, the player draws it with its picture.
+    private void RequestDeckImages()
+    {
+        IDeck? deck = _game.Match is ILeagueMatch leagueMatch
+            ? leagueMatch.ParentEvent.LocalUserInLeague?.ActiveDeck
+            : _game.Match?.DeckUsedToJoin;
+        List<int> catalogIds = deck?.ItemIds.ToList() ?? [];
+        AgentLog.Write($"Cards in the deck: {catalogIds.Count}");
+        catalogIds.ForEach(catalogId => AgentLog.Guard(() => CardImages.Request(catalogId)));
     }
 
     private void WriteLine(Dictionary<string, object?> line) => _captureWriter!.WriteLine(JsonSerializer.Serialize(line));

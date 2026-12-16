@@ -10,7 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
     <Compile Include="../../protocol/generated/csharp/*.cs" LinkBase="Protocol" />
-    <Compile Include="../../agent/GameCapture.cs;../../agent/GameReader.cs;../../agent/GameActions.cs;../../agent/CommandRunner.cs;../../agent/CommandReader.cs;../../agent/AgentLog.cs;../../agent/ProtocolWriter.cs" LinkBase="Agent" />
+    <Compile Include="../../agent/GameCapture.cs;../../agent/GameReader.cs;../../agent/ActionCosts.cs;../../agent/GameActions.cs;../../agent/CommandRunner.cs;../../agent/CommandReader.cs;../../agent/AgentLog.cs;../../agent/ProtocolWriter.cs" LinkBase="Agent" />
     <Reference Include="WotC.MtGO.Client.Model.Reference" HintPath="../../external/mtgo/WotC.MtGO.Client.Model.Reference.dll" />
     <Reference Include="Mtgo.Shared.Parser.Attributes" HintPath="../../external/mtgo/Mtgo.Shared.Parser.Attributes.dll" />
   </ItemGroup>

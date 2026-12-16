@@ -23,16 +23,22 @@ internal static class GameActions
 
         // With a number to choose, OK means "this number": MTGO never sends it alone.
         if (options.OfType<INumericAction>().Any())
-            options.RemoveAll(gameAction => gameAction is { ActionType: ActionType.ChooseOption, IsDefault: true });
+            options.RemoveAll(IsOk);
+        // The same for a division of damage: alone, OK would leave it as MTGO proposes. See CommandRunner.
+        if (options.OfType<ICombatDamageAssignmentAction>().Any())
+            options.RemoveAll(IsOk);
         // MTGO keeps this action there all the time, also with an empty pool.
         if (ManaPoolOf(game)?.ManaAction is IManaPoolAction manaPoolAction && ChoicesOf(game, manaPoolAction).Count > 0)
             options.Add(manaPoolAction);
         return options;
     }
 
+    /// <summary>The button that closes the prompt.</summary>
+    public static bool IsOk(IGameAction gameAction) => gameAction is { ActionType: ActionType.ChooseOption, IsDefault: true };
+
     public static bool IsSupported(IGameAction gameAction) => gameAction.ActionType is ActionType.ChooseOption
         or ActionType.CardAction or ActionType.ChooseNumber or ActionType.ChoosePlayer or ActionType.ChoosePile
-        or ActionType.PayMana or ActionType.SelectFromList or ActionType.OKWithManaBurnPrompt;
+        or ActionType.PayMana or ActionType.DistributeAmongTargets or ActionType.SelectFromList or ActionType.OKWithManaBurnPrompt;
 
     /// <summary>The values the player must pick one of. Empty for an action that needs none.</summary>
     public static List<(string Name, Action Choose)> ChoicesOf(IGame game, IGameAction gameAction)

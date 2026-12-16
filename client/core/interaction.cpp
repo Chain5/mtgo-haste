@@ -41,6 +41,18 @@ std::vector<PromptButton> promptButtons(const GameState& gameState) {
     return promptButtons;
 }
 
+std::vector<protocol::DamageShareT> damageToDivide(const GameState& gameState) {
+    std::vector<protocol::DamageShareT> shares;
+    if (gameState.game().prompt && !mustAnswerInMtgo(gameState)) {
+        for (const auto& option : gameState.game().prompt->options) {
+            for (const auto& share : option->damage) {
+                shares.push_back(*share);
+            }
+        }
+    }
+    return shares;
+}
+
 template <typename T>
 bool isIn(const std::vector<T>& values, int value) {
     return std::ranges::find(values, value) != values.end();
@@ -81,6 +93,13 @@ void Interaction::clickPlayer(std::int32_t targetId) {
     }
 }
 
+void Interaction::changeDamage(std::int32_t targetId, int change) {
+    const std::optional<Damage> damage = damageOn(targetId);
+    if (damage && (change > 0 ? damage->canIncrease : damage->canDecrease)) {
+        std::ranges::find(damage_, targetId, &protocol::DamageShareT::target_id)->amount += change > 0 ? 1 : -1;
+    }
+}
+
 void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
     const std::size_t buttonCount = buttons(gameState).size();
     if (buttonIndex >= buttonCount) {
@@ -98,6 +117,13 @@ void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
             protocol::ActionT option = *pressed.option;
             option.choices.clear(); // the button was the choice
             command_.choice = pressed.choice;
+            if (!option.damage.empty()) {
+                auto division = std::make_unique<protocol::TargetChoiceT>();
+                for (const protocol::DamageShareT& share : damage_) {
+                    division->target_ids.insert(division->target_ids.end(), static_cast<std::size_t>(share.amount), share.target_id);
+                }
+                command_.targets.push_back(std::move(division));
+            }
             cardName_.clear();
             start(0, option);
         }
@@ -138,9 +164,15 @@ void Interaction::cancel() {
     notice_.clear();
 }
 
-void Interaction::onTableChanged() {
+void Interaction::onTableChanged(const GameState& gameState) {
     cancel();
     answerSeconds_ = 0;
+    // The same question as before: the player keeps what they had moved.
+    std::vector<protocol::DamageShareT> offered = damageToDivide(gameState);
+    if (offered != offeredDamage_) {
+        damage_ = offered;
+        offeredDamage_ = std::move(offered);
+    }
 }
 
 void Interaction::onRefused(const std::string& reason) {
@@ -164,6 +196,9 @@ std::string Interaction::text(const GameState& gameState) const {
         text = gameState.game().prompt ? toPlainText(gameState.game().prompt->text) : "";
         if (mustAnswerInMtgo(gameState)) {
             text += "\n\nAnswer this one in MTGO.";
+        }
+        if (!damage_.empty()) {
+            text += "\n\nStill to assign: " + std::to_string(unassignedDamage());
         }
         break;
     case Step::Action:
@@ -196,6 +231,9 @@ std::vector<Interaction::Button> Interaction::buttons(const GameState& gameState
     std::vector<Button> buttons;
     switch (step_) {
     case Step::Idle:
+        if (unassignedDamage() > 0) {
+            return buttons; // MTGO wants it all assigned.
+        }
         for (const PromptButton& promptButton : promptButtons(gameState)) {
             buttons.push_back(promptButton.button);
         }
@@ -243,6 +281,15 @@ int Interaction::timesChosen(std::int32_t targetId) const {
     return static_cast<int>(count);
 }
 
+std::optional<Interaction::Damage> Interaction::damageOn(std::int32_t targetId) const {
+    const auto share = std::ranges::find(damage_, targetId, &protocol::DamageShareT::target_id);
+    if (step_ != Step::Idle || share == damage_.end()) {
+        return std::nullopt;
+    }
+    return Damage{share->amount, !isWaiting() && share->amount > share->minimum,
+                  !isWaiting() && share->amount < share->maximum && unassignedDamage() > 0};
+}
+
 void Interaction::start(std::int32_t cardId, const protocol::ActionT& action) {
     if (action.must_use_mtgo) {
         onRefused("Do this one in MTGO.");
@@ -278,6 +325,7 @@ void Interaction::proceedTo(Step step) {
     }
 
     readyCommand_ = command_;
+    sentCardId_ = command_.card_id;
     cancel();
     answerSeconds_ = AnswerTimeoutSeconds; // Until then a double click must not answer the next prompt too.
 }
@@ -320,6 +368,17 @@ void Interaction::clickTarget(std::int32_t targetId) {
     if (static_cast<int>(chosenCount) == targetSet().maximum || chosenCount == targetSet().legal_target_ids.size()) {
         finishTargetSet();
     }
+}
+
+int Interaction::unassignedDamage() const {
+    int unassigned = 0;
+    for (const protocol::DamageShareT& share : offeredDamage_) {
+        unassigned += share.amount;
+    }
+    for (const protocol::DamageShareT& share : damage_) {
+        unassigned -= share.amount;
+    }
+    return unassigned;
 }
 
 void Interaction::finishTargetSet() {

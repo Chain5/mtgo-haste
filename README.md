@@ -34,10 +34,11 @@ cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --pres
 ./scripts/generate-protocol.sh   # after editing protocol/haste.fbs
 ```
 
-To see the client on Linux, play a recorded game in it, with Godot 4.5 or later:
+To see the client on Linux, play a recorded game in it, with Godot 4.5 or later. `--cards` is a copy of the card images
+of a Windows machine (see below); without them the cards are drawn as text.
 
 ```bash
-godot --path client/godot/project -- --replay=/absolute/path/to/a/game.frames
+godot --path client/godot/project -- --replay=/absolute/path/to/a/game.frames --cards=/absolute/path/to/cards
 ```
 
 ## Try it on Windows
@@ -50,7 +51,19 @@ It connects by itself, before or after the agent starts.
 
 Click a card to use it, then its targets; a click on a target again removes it, or adds one when dividing damage. Space
 presses the highlighted button, Esc or the right button cancels. **The clicks are real moves in MTGO.** What the client
-cannot do yet (ordering, dividing combat damage, long lists) it leaves to MTGO's own window, and says so.
+cannot do yet (ordering, long lists) it leaves to MTGO's own window, and says so.
+
+A card is outlined when it can be played now and its mana can be paid. MTGO does not say the second thing: the client works it
+out, and when a card may cost less than is written (affinity, a cost reducer on the battlefield) it outlines it anyway.
+
+Combat damage starts divided as MTGO proposes: the arrows on each blocker, or on the player, take one point off or add one.
+OK comes back when all of it is assigned. Click a graveyard or an exile to see all its cards and use them; the wheel
+scrolls, Esc or a click outside closes.
+
+Keep the mouse on a card to see it big. The agent lets MTGO draw each card once, into
+`%LOCALAPPDATA%\Haste\cards`: the player's deck when the game starts, the others when they are first seen; until then the
+client draws it as text. The folder is emptied when MTGO is updated. The
+images are Wizards' art: never commit or distribute them.
 
 Every game you play and every replay opened after that is written to `%LOCALAPPDATA%\Haste\recordings`: the `.frames`
 file is what the client received, to replay it; the `.jsonl` file has more detail, to study MTGO. It also has every

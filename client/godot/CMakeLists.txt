@@ -13,7 +13,7 @@ FetchContent_Declare(godot-cpp
   EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(godot-cpp)
 
-add_library(haste_godot SHARED src/register_types.cpp src/haste_table.cpp src/card_view.cpp)
+add_library(haste_godot SHARED src/register_types.cpp src/haste_table.cpp src/card_view.cpp src/card_images.cpp)
 target_link_libraries(haste_godot PRIVATE haste_core haste_warnings godot::cpp)
 if(WIN32)
   target_link_libraries(haste_godot PRIVATE haste_pipe)

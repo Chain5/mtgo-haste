@@ -28,6 +28,9 @@ internal static class CommandRunner
         var cardAction = gameAction as ICardAction;
         try
         {
+            if (gameAction is ICombatDamageAssignmentAction combatDamageAssignmentAction)
+                return AssignDamage(game, combatDamageAssignmentAction, command.Targets ?? []);
+
             string? refusal = Choose(game, gameAction, command.Choice)
                 ?? (cardAction is null ? null : ChooseModes(cardAction, command.Modes ?? []) ?? ChooseTargets(cardAction, command.Targets ?? []));
             if (refusal is null)
@@ -44,6 +47,30 @@ internal static class CommandRunner
             Undo(cardAction);
             return "MTGO refused it";
         }
+    }
+
+    private static string? AssignDamage(IGame game, ICombatDamageAssignmentAction assignment, List<TargetChoiceT> targetChoices)
+    {
+        var targetIds = targetChoices.SelectMany(targetChoice => targetChoice.TargetIds ?? []).ToList();
+        var amounts = assignment.Distributions
+            .Select(distribution => (Distribution: distribution, Amount: targetIds.Count(targetId => targetId == distribution.Target.Id)))
+            .ToList();
+        if (amounts.Any(entry => entry.Amount < entry.Distribution.Minimum || entry.Amount > entry.Distribution.Maximum)
+            || amounts.Sum(entry => entry.Amount) != targetIds.Count
+            || targetIds.Count < assignment.MinimumTotal || targetIds.Count > assignment.MaximumTotal)
+        {
+            return "The damage cannot be divided this way";
+        }
+        if (game.Prompt.Options.Values.SelectMany(gameActions => gameActions).FirstOrDefault(GameActions.IsOk) is not IGameAction okAction)
+            return "This is not possible any more";
+
+        // As MTGO does: first the division, then the OK that closes the prompt. The first one makes a new state of the game,
+        // and the OK would be too old for it.
+        amounts.ForEach(entry => entry.Distribution.Value = entry.Amount);
+        game.ExecuteAction(assignment);
+        okAction.IgnoreThisTimestamp();
+        game.ExecuteAction(okAction);
+        return null;
     }
 
     private static string? Choose(IGame game, IGameAction gameAction, int choiceIndex)

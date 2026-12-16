@@ -19,17 +19,28 @@ public:
         bool isDefault = false;
     };
 
+    // The combat damage a target gets, and whether its two arrows do something.
+    struct Damage {
+        int amount = 0;
+        bool canDecrease = false;
+        bool canIncrease = false;
+
+        bool operator==(const Damage&) const = default;
+    };
+
     // A command whose answer does not come is forgotten after this, and the player can click again.
     static constexpr double AnswerTimeoutSeconds = 2;
 
     void clickCard(const GameState& gameState, std::int32_t cardId);
     void clickPlayer(std::int32_t targetId);
+    // One more or one less on this target, if its arrow does something.
+    void changeDamage(std::int32_t targetId, int change);
     void press(const GameState& gameState, std::size_t buttonIndex);
     void pressDefault(const GameState& gameState);
     void cancel();
 
     // The prompt or a card changed: what was being chosen may not be possible any more, and a command was answered.
-    void onTableChanged();
+    void onTableChanged(const GameState& gameState);
     void onRefused(const std::string& reason);
     void advance(double seconds);
 
@@ -38,8 +49,15 @@ public:
 
     std::string text(const GameState& gameState) const;
     std::vector<Button> buttons(const GameState& gameState) const;
+    // A command has left and MTGO has not answered yet: until then, clicks start nothing.
+    bool isWaiting() const { return answerSeconds_ > 0; }
+    bool isWaitingFor(std::int32_t cardId) const { return isWaiting() && cardId == sentCardId_; }
     bool isLegalTarget(std::int32_t targetId) const;
     int timesChosen(std::int32_t targetId) const;
+    // Nothing when the player is not dividing combat damage, or not on this target.
+    std::optional<Damage> damageOn(std::int32_t targetId) const;
+    bool isIdle() const { return step_ == Step::Idle; }
+    bool isChoosingTargets() const { return step_ == Step::Targets; }
 
 private:
     // In the order the player goes through them.
@@ -49,6 +67,7 @@ private:
     void proceedTo(Step step);
     void pressMode(std::size_t modeIndex);
     void clickTarget(std::int32_t targetId);
+    int unassignedDamage() const;
     void finishTargetSet();
     bool isModeChosen(int mode) const;
     bool canFinishModes() const;
@@ -63,7 +82,11 @@ private:
     Haste::Protocol::CommandT command_;
     std::size_t targetSetIndex_ = 0;
     std::vector<std::int32_t> chosenTargetIds_;
+    // The combat damage to divide now, if any: as MTGO proposes, and as the player wants.
+    std::vector<Haste::Protocol::DamageShareT> offeredDamage_;
+    std::vector<Haste::Protocol::DamageShareT> damage_;
     std::optional<Haste::Protocol::CommandT> readyCommand_;
+    std::int32_t sentCardId_ = 0; // of the last command
     double answerSeconds_ = 0; // left to wait for the answer to the last command
     std::string notice_;
 };

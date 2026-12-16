@@ -24,6 +24,10 @@ struct Action;
 struct ActionBuilder;
 struct ActionT;
 
+struct DamageShare;
+struct DamageShareBuilder;
+struct DamageShareT;
+
 struct Mode;
 struct ModeBuilder;
 struct ModeT;
@@ -80,8 +84,43 @@ struct Envelope;
 struct EnvelopeBuilder;
 struct EnvelopeT;
 
+bool operator==(const HelloT &lhs, const HelloT &rhs);
+bool operator!=(const HelloT &lhs, const HelloT &rhs);
+bool operator==(const ActionT &lhs, const ActionT &rhs);
+bool operator!=(const ActionT &lhs, const ActionT &rhs);
+bool operator==(const DamageShareT &lhs, const DamageShareT &rhs);
+bool operator!=(const DamageShareT &lhs, const DamageShareT &rhs);
+bool operator==(const ModeT &lhs, const ModeT &rhs);
+bool operator!=(const ModeT &lhs, const ModeT &rhs);
+bool operator==(const TargetSetT &lhs, const TargetSetT &rhs);
+bool operator!=(const TargetSetT &lhs, const TargetSetT &rhs);
+bool operator==(const PromptT &lhs, const PromptT &rhs);
+bool operator!=(const PromptT &lhs, const PromptT &rhs);
+bool operator==(const GameInfoT &lhs, const GameInfoT &rhs);
+bool operator!=(const GameInfoT &lhs, const GameInfoT &rhs);
+bool operator==(const ManaT &lhs, const ManaT &rhs);
+bool operator!=(const ManaT &lhs, const ManaT &rhs);
+bool operator==(const PlayerT &lhs, const PlayerT &rhs);
+bool operator!=(const PlayerT &lhs, const PlayerT &rhs);
+bool operator==(const CounterT &lhs, const CounterT &rhs);
+bool operator!=(const CounterT &lhs, const CounterT &rhs);
+bool operator==(const AssociationT &lhs, const AssociationT &rhs);
+bool operator!=(const AssociationT &lhs, const AssociationT &rhs);
+bool operator==(const CardT &lhs, const CardT &rhs);
+bool operator!=(const CardT &lhs, const CardT &rhs);
+bool operator==(const UpdateT &lhs, const UpdateT &rhs);
+bool operator!=(const UpdateT &lhs, const UpdateT &rhs);
+bool operator==(const CommandT &lhs, const CommandT &rhs);
+bool operator!=(const CommandT &lhs, const CommandT &rhs);
+bool operator==(const TargetChoiceT &lhs, const TargetChoiceT &rhs);
+bool operator!=(const TargetChoiceT &lhs, const TargetChoiceT &rhs);
+bool operator==(const CommandRefusedT &lhs, const CommandRefusedT &rhs);
+bool operator!=(const CommandRefusedT &lhs, const CommandRefusedT &rhs);
+bool operator==(const EnvelopeT &lhs, const EnvelopeT &rhs);
+bool operator!=(const EnvelopeT &lhs, const EnvelopeT &rhs);
+
 enum class ProtocolVersion : uint16_t {
-  Current = 3,
+  Current = 5,
   MIN = Current,
   MAX = Current
 };
@@ -487,6 +526,39 @@ struct MessageUnion {
   }
 };
 
+
+inline bool operator==(const MessageUnion &lhs, const MessageUnion &rhs) {
+  if (lhs.type != rhs.type) return false;
+  switch (lhs.type) {
+    case Message::NONE: {
+      return true;
+    }
+    case Message::Hello: {
+      return *(reinterpret_cast<const Haste::Protocol::HelloT *>(lhs.value)) ==
+             *(reinterpret_cast<const Haste::Protocol::HelloT *>(rhs.value));
+    }
+    case Message::Update: {
+      return *(reinterpret_cast<const Haste::Protocol::UpdateT *>(lhs.value)) ==
+             *(reinterpret_cast<const Haste::Protocol::UpdateT *>(rhs.value));
+    }
+    case Message::Command: {
+      return *(reinterpret_cast<const Haste::Protocol::CommandT *>(lhs.value)) ==
+             *(reinterpret_cast<const Haste::Protocol::CommandT *>(rhs.value));
+    }
+    case Message::CommandRefused: {
+      return *(reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(lhs.value)) ==
+             *(reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(rhs.value));
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+inline bool operator!=(const MessageUnion &lhs, const MessageUnion &rhs) {
+    return !(lhs == rhs);
+}
+
 bool VerifyMessage(::flatbuffers::Verifier &verifier, const void *obj, Message type);
 bool VerifyMessageVector(::flatbuffers::Verifier &verifier, const ::flatbuffers::Vector<::flatbuffers::Offset<void>> *values, const ::flatbuffers::Vector<Message> *types);
 
@@ -578,6 +650,8 @@ struct ActionT : public ::flatbuffers::NativeTable {
   std::vector<std::string> choices{};
   std::string confirm_text{};
   bool must_use_mtgo = false;
+  std::vector<std::unique_ptr<Haste::Protocol::DamageShareT>> damage{};
+  std::string mana_cost{};
   ActionT() = default;
   ActionT(const ActionT &o);
   ActionT(ActionT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -598,7 +672,9 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_MODE_MAXIMUM = 18,
     VT_CHOICES = 20,
     VT_CONFIRM_TEXT = 22,
-    VT_MUST_USE_MTGO = 24
+    VT_MUST_USE_MTGO = 24,
+    VT_DAMAGE = 26,
+    VT_MANA_COST = 28
   };
   uint32_t id() const {
     return GetField<uint32_t>(VT_ID, 0);
@@ -633,6 +709,12 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool must_use_mtgo() const {
     return GetField<uint8_t>(VT_MUST_USE_MTGO, 0) != 0;
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DamageShare>> *damage() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DamageShare>> *>(VT_DAMAGE);
+  }
+  const ::flatbuffers::String *mana_cost() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_MANA_COST);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_ID, 4) &&
@@ -654,6 +736,11 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_CONFIRM_TEXT) &&
            verifier.VerifyString(confirm_text()) &&
            VerifyField<uint8_t>(verifier, VT_MUST_USE_MTGO, 1) &&
+           VerifyOffset(verifier, VT_DAMAGE) &&
+           verifier.VerifyVector(damage()) &&
+           verifier.VerifyVectorOfTables(damage()) &&
+           VerifyOffset(verifier, VT_MANA_COST) &&
+           verifier.VerifyString(mana_cost()) &&
            verifier.EndTable();
   }
   ActionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -698,6 +785,12 @@ struct ActionBuilder {
   void add_must_use_mtgo(bool must_use_mtgo) {
     fbb_.AddElement<uint8_t>(Action::VT_MUST_USE_MTGO, static_cast<uint8_t>(must_use_mtgo), 0);
   }
+  void add_damage(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DamageShare>>> damage) {
+    fbb_.AddOffset(Action::VT_DAMAGE, damage);
+  }
+  void add_mana_cost(::flatbuffers::Offset<::flatbuffers::String> mana_cost) {
+    fbb_.AddOffset(Action::VT_MANA_COST, mana_cost);
+  }
   explicit ActionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -721,8 +814,12 @@ inline ::flatbuffers::Offset<Action> CreateAction(
     int32_t mode_maximum = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> choices = 0,
     ::flatbuffers::Offset<::flatbuffers::String> confirm_text = 0,
-    bool must_use_mtgo = false) {
+    bool must_use_mtgo = false,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DamageShare>>> damage = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> mana_cost = 0) {
   ActionBuilder builder_(_fbb);
+  builder_.add_mana_cost(mana_cost);
+  builder_.add_damage(damage);
   builder_.add_confirm_text(confirm_text);
   builder_.add_choices(choices);
   builder_.add_mode_maximum(mode_maximum);
@@ -749,12 +846,16 @@ inline ::flatbuffers::Offset<Action> CreateActionDirect(
     int32_t mode_maximum = 0,
     const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *choices = nullptr,
     const char *confirm_text = nullptr,
-    bool must_use_mtgo = false) {
+    bool must_use_mtgo = false,
+    const std::vector<::flatbuffers::Offset<Haste::Protocol::DamageShare>> *damage = nullptr,
+    const char *mana_cost = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto target_sets__ = target_sets ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::TargetSet>>(*target_sets) : 0;
   auto modes__ = modes ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Mode>>(*modes) : 0;
   auto choices__ = choices ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*choices) : 0;
   auto confirm_text__ = confirm_text ? _fbb.CreateString(confirm_text) : 0;
+  auto damage__ = damage ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::DamageShare>>(*damage) : 0;
+  auto mana_cost__ = mana_cost ? _fbb.CreateString(mana_cost) : 0;
   return Haste::Protocol::CreateAction(
       _fbb,
       id,
@@ -767,10 +868,97 @@ inline ::flatbuffers::Offset<Action> CreateActionDirect(
       mode_maximum,
       choices__,
       confirm_text__,
-      must_use_mtgo);
+      must_use_mtgo,
+      damage__,
+      mana_cost__);
 }
 
 ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuilder &_fbb, const ActionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct DamageShareT : public ::flatbuffers::NativeTable {
+  typedef DamageShare TableType;
+  int32_t target_id = 0;
+  int32_t minimum = 0;
+  int32_t maximum = 0;
+  int32_t amount = 0;
+};
+
+struct DamageShare FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef DamageShareT NativeTableType;
+  typedef DamageShareBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_TARGET_ID = 4,
+    VT_MINIMUM = 6,
+    VT_MAXIMUM = 8,
+    VT_AMOUNT = 10
+  };
+  int32_t target_id() const {
+    return GetField<int32_t>(VT_TARGET_ID, 0);
+  }
+  int32_t minimum() const {
+    return GetField<int32_t>(VT_MINIMUM, 0);
+  }
+  int32_t maximum() const {
+    return GetField<int32_t>(VT_MAXIMUM, 0);
+  }
+  int32_t amount() const {
+    return GetField<int32_t>(VT_AMOUNT, 0);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int32_t>(verifier, VT_TARGET_ID, 4) &&
+           VerifyField<int32_t>(verifier, VT_MINIMUM, 4) &&
+           VerifyField<int32_t>(verifier, VT_MAXIMUM, 4) &&
+           VerifyField<int32_t>(verifier, VT_AMOUNT, 4) &&
+           verifier.EndTable();
+  }
+  DamageShareT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(DamageShareT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<DamageShare> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const DamageShareT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct DamageShareBuilder {
+  typedef DamageShare Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_target_id(int32_t target_id) {
+    fbb_.AddElement<int32_t>(DamageShare::VT_TARGET_ID, target_id, 0);
+  }
+  void add_minimum(int32_t minimum) {
+    fbb_.AddElement<int32_t>(DamageShare::VT_MINIMUM, minimum, 0);
+  }
+  void add_maximum(int32_t maximum) {
+    fbb_.AddElement<int32_t>(DamageShare::VT_MAXIMUM, maximum, 0);
+  }
+  void add_amount(int32_t amount) {
+    fbb_.AddElement<int32_t>(DamageShare::VT_AMOUNT, amount, 0);
+  }
+  explicit DamageShareBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<DamageShare> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<DamageShare>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<DamageShare> CreateDamageShare(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int32_t target_id = 0,
+    int32_t minimum = 0,
+    int32_t maximum = 0,
+    int32_t amount = 0) {
+  DamageShareBuilder builder_(_fbb);
+  builder_.add_amount(amount);
+  builder_.add_maximum(maximum);
+  builder_.add_minimum(minimum);
+  builder_.add_target_id(target_id);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<DamageShare> CreateDamageShare(::flatbuffers::FlatBufferBuilder &_fbb, const DamageShareT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct ModeT : public ::flatbuffers::NativeTable {
   typedef Mode TableType;
@@ -2609,6 +2797,18 @@ inline ::flatbuffers::Offset<Envelope> CreateEnvelope(
 
 ::flatbuffers::Offset<Envelope> CreateEnvelope(::flatbuffers::FlatBufferBuilder &_fbb, const EnvelopeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+
+inline bool operator==(const HelloT &lhs, const HelloT &rhs) {
+  return
+      (lhs.protocol_version == rhs.protocol_version) &&
+      (lhs.mtgo_version == rhs.mtgo_version);
+}
+
+inline bool operator!=(const HelloT &lhs, const HelloT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline HelloT *Hello::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<HelloT>(new HelloT());
   UnPackTo(_o.get(), _resolver);
@@ -2638,6 +2838,29 @@ inline ::flatbuffers::Offset<Hello> CreateHello(::flatbuffers::FlatBufferBuilder
       _mtgo_version);
 }
 
+
+inline bool operator==(const ActionT &lhs, const ActionT &rhs) {
+  return
+      (lhs.id == rhs.id) &&
+      (lhs.name == rhs.name) &&
+      (lhs.is_default == rhs.is_default) &&
+      (lhs.is_mana == rhs.is_mana) &&
+      (lhs.target_sets.size() == rhs.target_sets.size() && std::equal(lhs.target_sets.cbegin(), lhs.target_sets.cend(), rhs.target_sets.cbegin(), [](std::unique_ptr<Haste::Protocol::TargetSetT> const &a, std::unique_ptr<Haste::Protocol::TargetSetT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.modes.size() == rhs.modes.size() && std::equal(lhs.modes.cbegin(), lhs.modes.cend(), rhs.modes.cbegin(), [](std::unique_ptr<Haste::Protocol::ModeT> const &a, std::unique_ptr<Haste::Protocol::ModeT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.mode_minimum == rhs.mode_minimum) &&
+      (lhs.mode_maximum == rhs.mode_maximum) &&
+      (lhs.choices == rhs.choices) &&
+      (lhs.confirm_text == rhs.confirm_text) &&
+      (lhs.must_use_mtgo == rhs.must_use_mtgo) &&
+      (lhs.damage.size() == rhs.damage.size() && std::equal(lhs.damage.cbegin(), lhs.damage.cend(), rhs.damage.cbegin(), [](std::unique_ptr<Haste::Protocol::DamageShareT> const &a, std::unique_ptr<Haste::Protocol::DamageShareT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.mana_cost == rhs.mana_cost);
+}
+
+inline bool operator!=(const ActionT &lhs, const ActionT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline ActionT::ActionT(const ActionT &o)
       : id(o.id),
         name(o.name),
@@ -2647,11 +2870,14 @@ inline ActionT::ActionT(const ActionT &o)
         mode_maximum(o.mode_maximum),
         choices(o.choices),
         confirm_text(o.confirm_text),
-        must_use_mtgo(o.must_use_mtgo) {
+        must_use_mtgo(o.must_use_mtgo),
+        mana_cost(o.mana_cost) {
   target_sets.reserve(o.target_sets.size());
   for (const auto &target_sets_ : o.target_sets) { target_sets.emplace_back((target_sets_) ? new Haste::Protocol::TargetSetT(*target_sets_) : nullptr); }
   modes.reserve(o.modes.size());
   for (const auto &modes_ : o.modes) { modes.emplace_back((modes_) ? new Haste::Protocol::ModeT(*modes_) : nullptr); }
+  damage.reserve(o.damage.size());
+  for (const auto &damage_ : o.damage) { damage.emplace_back((damage_) ? new Haste::Protocol::DamageShareT(*damage_) : nullptr); }
 }
 
 inline ActionT &ActionT::operator=(ActionT o) FLATBUFFERS_NOEXCEPT {
@@ -2666,6 +2892,8 @@ inline ActionT &ActionT::operator=(ActionT o) FLATBUFFERS_NOEXCEPT {
   std::swap(choices, o.choices);
   std::swap(confirm_text, o.confirm_text);
   std::swap(must_use_mtgo, o.must_use_mtgo);
+  std::swap(damage, o.damage);
+  std::swap(mana_cost, o.mana_cost);
   return *this;
 }
 
@@ -2689,6 +2917,8 @@ inline void Action::UnPackTo(ActionT *_o, const ::flatbuffers::resolver_function
   { auto _e = choices(); if (_e) { _o->choices.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->choices[_i] = _e->Get(_i)->str(); } } else { _o->choices.resize(0); } }
   { auto _e = confirm_text(); if (_e) _o->confirm_text = _e->str(); }
   { auto _e = must_use_mtgo(); _o->must_use_mtgo = _e; }
+  { auto _e = damage(); if (_e) { _o->damage.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->damage[_i]) { _e->Get(_i)->UnPackTo(_o->damage[_i].get(), _resolver); } else { _o->damage[_i] = std::unique_ptr<Haste::Protocol::DamageShareT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->damage.resize(0); } }
+  { auto _e = mana_cost(); if (_e) _o->mana_cost = _e->str(); }
 }
 
 inline ::flatbuffers::Offset<Action> Action::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ActionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2710,6 +2940,8 @@ inline ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuild
   auto _choices = _o->choices.size() ? _fbb.CreateVectorOfStrings(_o->choices) : 0;
   auto _confirm_text = _o->confirm_text.empty() ? 0 : _fbb.CreateString(_o->confirm_text);
   auto _must_use_mtgo = _o->must_use_mtgo;
+  auto _damage = _o->damage.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::DamageShare>> (_o->damage.size(), [](size_t i, _VectorArgs *__va) { return CreateDamageShare(*__va->__fbb, __va->__o->damage[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _mana_cost = _o->mana_cost.empty() ? 0 : _fbb.CreateString(_o->mana_cost);
   return Haste::Protocol::CreateAction(
       _fbb,
       _id,
@@ -2722,8 +2954,71 @@ inline ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuild
       _mode_maximum,
       _choices,
       _confirm_text,
-      _must_use_mtgo);
+      _must_use_mtgo,
+      _damage,
+      _mana_cost);
 }
+
+
+inline bool operator==(const DamageShareT &lhs, const DamageShareT &rhs) {
+  return
+      (lhs.target_id == rhs.target_id) &&
+      (lhs.minimum == rhs.minimum) &&
+      (lhs.maximum == rhs.maximum) &&
+      (lhs.amount == rhs.amount);
+}
+
+inline bool operator!=(const DamageShareT &lhs, const DamageShareT &rhs) {
+    return !(lhs == rhs);
+}
+
+
+inline DamageShareT *DamageShare::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<DamageShareT>(new DamageShareT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void DamageShare::UnPackTo(DamageShareT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = target_id(); _o->target_id = _e; }
+  { auto _e = minimum(); _o->minimum = _e; }
+  { auto _e = maximum(); _o->maximum = _e; }
+  { auto _e = amount(); _o->amount = _e; }
+}
+
+inline ::flatbuffers::Offset<DamageShare> DamageShare::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const DamageShareT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateDamageShare(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<DamageShare> CreateDamageShare(::flatbuffers::FlatBufferBuilder &_fbb, const DamageShareT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const DamageShareT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _target_id = _o->target_id;
+  auto _minimum = _o->minimum;
+  auto _maximum = _o->maximum;
+  auto _amount = _o->amount;
+  return Haste::Protocol::CreateDamageShare(
+      _fbb,
+      _target_id,
+      _minimum,
+      _maximum,
+      _amount);
+}
+
+
+inline bool operator==(const ModeT &lhs, const ModeT &rhs) {
+  return
+      (lhs.index == rhs.index) &&
+      (lhs.text == rhs.text);
+}
+
+inline bool operator!=(const ModeT &lhs, const ModeT &rhs) {
+    return !(lhs == rhs);
+}
+
 
 inline ModeT *Mode::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ModeT>(new ModeT());
@@ -2753,6 +3048,24 @@ inline ::flatbuffers::Offset<Mode> CreateMode(::flatbuffers::FlatBufferBuilder &
       _index,
       _text);
 }
+
+
+inline bool operator==(const TargetSetT &lhs, const TargetSetT &rhs) {
+  return
+      (lhs.text == rhs.text) &&
+      (lhs.minimum == rhs.minimum) &&
+      (lhs.maximum == rhs.maximum) &&
+      (lhs.legal_target_ids == rhs.legal_target_ids) &&
+      (lhs.mode == rhs.mode) &&
+      (lhs.is_distributed == rhs.is_distributed) &&
+      (lhs.total_to_assign == rhs.total_to_assign) &&
+      (lhs.must_assign_all == rhs.must_assign_all);
+}
+
+inline bool operator!=(const TargetSetT &lhs, const TargetSetT &rhs) {
+    return !(lhs == rhs);
+}
+
 
 inline TargetSetT *TargetSet::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<TargetSetT>(new TargetSetT());
@@ -2801,6 +3114,19 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSet(::flatbuffers::FlatBuffe
       _must_assign_all);
 }
 
+
+inline bool operator==(const PromptT &lhs, const PromptT &rhs) {
+  return
+      (lhs.text == rhs.text) &&
+      (lhs.is_mulligan == rhs.is_mulligan) &&
+      (lhs.options.size() == rhs.options.size() && std::equal(lhs.options.cbegin(), lhs.options.cend(), rhs.options.cbegin(), [](std::unique_ptr<Haste::Protocol::ActionT> const &a, std::unique_ptr<Haste::Protocol::ActionT> const &b) { return (a == b) || (a && b && *a == *b); }));
+}
+
+inline bool operator!=(const PromptT &lhs, const PromptT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline PromptT::PromptT(const PromptT &o)
       : text(o.text),
         is_mulligan(o.is_mulligan) {
@@ -2846,6 +3172,26 @@ inline ::flatbuffers::Offset<Prompt> CreatePrompt(::flatbuffers::FlatBufferBuild
       _is_mulligan,
       _options);
 }
+
+
+inline bool operator==(const GameInfoT &lhs, const GameInfoT &rhs) {
+  return
+      (lhs.game_id == rhs.game_id) &&
+      (lhs.status == rhs.status) &&
+      (lhs.is_replay == rhs.is_replay) &&
+      (lhs.turn == rhs.turn) &&
+      (lhs.phase == rhs.phase) &&
+      (lhs.active_seat == rhs.active_seat) &&
+      (lhs.priority_seat == rhs.priority_seat) &&
+      (lhs.clock_seat == rhs.clock_seat) &&
+      (lhs.winner_seats == rhs.winner_seats) &&
+      ((lhs.prompt == rhs.prompt) || (lhs.prompt && rhs.prompt && *lhs.prompt == *rhs.prompt));
+}
+
+inline bool operator!=(const GameInfoT &lhs, const GameInfoT &rhs) {
+    return !(lhs == rhs);
+}
+
 
 inline GameInfoT::GameInfoT(const GameInfoT &o)
       : game_id(o.game_id),
@@ -2927,6 +3273,18 @@ inline ::flatbuffers::Offset<GameInfo> CreateGameInfo(::flatbuffers::FlatBufferB
       _prompt);
 }
 
+
+inline bool operator==(const ManaT &lhs, const ManaT &rhs) {
+  return
+      (lhs.color == rhs.color) &&
+      (lhs.amount == rhs.amount);
+}
+
+inline bool operator!=(const ManaT &lhs, const ManaT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline ManaT *Mana::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<ManaT>(new ManaT());
   UnPackTo(_o.get(), _resolver);
@@ -2955,6 +3313,28 @@ inline ::flatbuffers::Offset<Mana> CreateMana(::flatbuffers::FlatBufferBuilder &
       _color,
       _amount);
 }
+
+
+inline bool operator==(const PlayerT &lhs, const PlayerT &rhs) {
+  return
+      (lhs.seat == rhs.seat) &&
+      (lhs.target_id == rhs.target_id) &&
+      (lhs.name == rhs.name) &&
+      (lhs.is_local == rhs.is_local) &&
+      (lhs.life == rhs.life) &&
+      (lhs.hand_count == rhs.hand_count) &&
+      (lhs.library_count == rhs.library_count) &&
+      (lhs.graveyard_count == rhs.graveyard_count) &&
+      (lhs.poison == rhs.poison) &&
+      (lhs.energy == rhs.energy) &&
+      (lhs.clock_seconds == rhs.clock_seconds) &&
+      (lhs.mana.size() == rhs.mana.size() && std::equal(lhs.mana.cbegin(), lhs.mana.cend(), rhs.mana.cbegin(), [](std::unique_ptr<Haste::Protocol::ManaT> const &a, std::unique_ptr<Haste::Protocol::ManaT> const &b) { return (a == b) || (a && b && *a == *b); }));
+}
+
+inline bool operator!=(const PlayerT &lhs, const PlayerT &rhs) {
+    return !(lhs == rhs);
+}
+
 
 inline PlayerT::PlayerT(const PlayerT &o)
       : seat(o.seat),
@@ -3047,6 +3427,18 @@ inline ::flatbuffers::Offset<Player> CreatePlayer(::flatbuffers::FlatBufferBuild
       _mana);
 }
 
+
+inline bool operator==(const CounterT &lhs, const CounterT &rhs) {
+  return
+      (lhs.name == rhs.name) &&
+      (lhs.count == rhs.count);
+}
+
+inline bool operator!=(const CounterT &lhs, const CounterT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline CounterT *Counter::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<CounterT>(new CounterT());
   UnPackTo(_o.get(), _resolver);
@@ -3076,6 +3468,18 @@ inline ::flatbuffers::Offset<Counter> CreateCounter(::flatbuffers::FlatBufferBui
       _count);
 }
 
+
+inline bool operator==(const AssociationT &lhs, const AssociationT &rhs) {
+  return
+      (lhs.kind == rhs.kind) &&
+      (lhs.target_id == rhs.target_id);
+}
+
+inline bool operator!=(const AssociationT &lhs, const AssociationT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline AssociationT *Association::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<AssociationT>(new AssociationT());
   UnPackTo(_o.get(), _resolver);
@@ -3104,6 +3508,40 @@ inline ::flatbuffers::Offset<Association> CreateAssociation(::flatbuffers::FlatB
       _kind,
       _target_id);
 }
+
+
+inline bool operator==(const CardT &lhs, const CardT &rhs) {
+  return
+      (lhs.id == rhs.id) &&
+      (lhs.source_id == rhs.source_id) &&
+      (lhs.is_hidden == rhs.is_hidden) &&
+      (lhs.catalog_id == rhs.catalog_id) &&
+      (lhs.name == rhs.name) &&
+      (lhs.types == rhs.types) &&
+      (lhs.zone == rhs.zone) &&
+      (lhs.zone_seat == rhs.zone_seat) &&
+      (lhs.zone_index == rhs.zone_index) &&
+      (lhs.owner_seat == rhs.owner_seat) &&
+      (lhs.controller_seat == rhs.controller_seat) &&
+      (lhs.is_face_down == rhs.is_face_down) &&
+      (lhs.is_tapped == rhs.is_tapped) &&
+      (lhs.is_attacking == rhs.is_attacking) &&
+      (lhs.is_blocking == rhs.is_blocking) &&
+      (lhs.is_summoning_sick == rhs.is_summoning_sick) &&
+      (lhs.power == rhs.power) &&
+      (lhs.toughness == rhs.toughness) &&
+      (lhs.damage == rhs.damage) &&
+      (lhs.loyalty == rhs.loyalty) &&
+      (lhs.attached_to_id == rhs.attached_to_id) &&
+      (lhs.counters.size() == rhs.counters.size() && std::equal(lhs.counters.cbegin(), lhs.counters.cend(), rhs.counters.cbegin(), [](std::unique_ptr<Haste::Protocol::CounterT> const &a, std::unique_ptr<Haste::Protocol::CounterT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.associations.size() == rhs.associations.size() && std::equal(lhs.associations.cbegin(), lhs.associations.cend(), rhs.associations.cbegin(), [](std::unique_ptr<Haste::Protocol::AssociationT> const &a, std::unique_ptr<Haste::Protocol::AssociationT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.actions.size() == rhs.actions.size() && std::equal(lhs.actions.cbegin(), lhs.actions.cend(), rhs.actions.cbegin(), [](std::unique_ptr<Haste::Protocol::ActionT> const &a, std::unique_ptr<Haste::Protocol::ActionT> const &b) { return (a == b) || (a && b && *a == *b); }));
+}
+
+inline bool operator!=(const CardT &lhs, const CardT &rhs) {
+    return !(lhs == rhs);
+}
+
 
 inline CardT::CardT(const CardT &o)
       : id(o.id),
@@ -3258,6 +3696,23 @@ inline ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &
       _actions);
 }
 
+
+inline bool operator==(const UpdateT &lhs, const UpdateT &rhs) {
+  return
+      (lhs.sequence == rhs.sequence) &&
+      (lhs.elapsed_ms == rhs.elapsed_ms) &&
+      (lhs.is_snapshot == rhs.is_snapshot) &&
+      ((lhs.game == rhs.game) || (lhs.game && rhs.game && *lhs.game == *rhs.game)) &&
+      (lhs.players.size() == rhs.players.size() && std::equal(lhs.players.cbegin(), lhs.players.cend(), rhs.players.cbegin(), [](std::unique_ptr<Haste::Protocol::PlayerT> const &a, std::unique_ptr<Haste::Protocol::PlayerT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.cards.size() == rhs.cards.size() && std::equal(lhs.cards.cbegin(), lhs.cards.cend(), rhs.cards.cbegin(), [](std::unique_ptr<Haste::Protocol::CardT> const &a, std::unique_ptr<Haste::Protocol::CardT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.removed_card_ids == rhs.removed_card_ids);
+}
+
+inline bool operator!=(const UpdateT &lhs, const UpdateT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline UpdateT::UpdateT(const UpdateT &o)
       : sequence(o.sequence),
         elapsed_ms(o.elapsed_ms),
@@ -3325,6 +3780,22 @@ inline ::flatbuffers::Offset<Update> CreateUpdate(::flatbuffers::FlatBufferBuild
       _removed_card_ids);
 }
 
+
+inline bool operator==(const CommandT &lhs, const CommandT &rhs) {
+  return
+      (lhs.sequence == rhs.sequence) &&
+      (lhs.card_id == rhs.card_id) &&
+      (lhs.action_id == rhs.action_id) &&
+      (lhs.choice == rhs.choice) &&
+      (lhs.modes == rhs.modes) &&
+      (lhs.targets.size() == rhs.targets.size() && std::equal(lhs.targets.cbegin(), lhs.targets.cend(), rhs.targets.cbegin(), [](std::unique_ptr<Haste::Protocol::TargetChoiceT> const &a, std::unique_ptr<Haste::Protocol::TargetChoiceT> const &b) { return (a == b) || (a && b && *a == *b); }));
+}
+
+inline bool operator!=(const CommandT &lhs, const CommandT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline CommandT::CommandT(const CommandT &o)
       : sequence(o.sequence),
         card_id(o.card_id),
@@ -3386,6 +3857,18 @@ inline ::flatbuffers::Offset<Command> CreateCommand(::flatbuffers::FlatBufferBui
       _targets);
 }
 
+
+inline bool operator==(const TargetChoiceT &lhs, const TargetChoiceT &rhs) {
+  return
+      (lhs.target_set == rhs.target_set) &&
+      (lhs.target_ids == rhs.target_ids);
+}
+
+inline bool operator!=(const TargetChoiceT &lhs, const TargetChoiceT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline TargetChoiceT *TargetChoice::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<TargetChoiceT>(new TargetChoiceT());
   UnPackTo(_o.get(), _resolver);
@@ -3415,6 +3898,17 @@ inline ::flatbuffers::Offset<TargetChoice> CreateTargetChoice(::flatbuffers::Fla
       _target_ids);
 }
 
+
+inline bool operator==(const CommandRefusedT &lhs, const CommandRefusedT &rhs) {
+  return
+      (lhs.reason == rhs.reason);
+}
+
+inline bool operator!=(const CommandRefusedT &lhs, const CommandRefusedT &rhs) {
+    return !(lhs == rhs);
+}
+
+
 inline CommandRefusedT *CommandRefused::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<CommandRefusedT>(new CommandRefusedT());
   UnPackTo(_o.get(), _resolver);
@@ -3440,6 +3934,17 @@ inline ::flatbuffers::Offset<CommandRefused> CreateCommandRefused(::flatbuffers:
       _fbb,
       _reason);
 }
+
+
+inline bool operator==(const EnvelopeT &lhs, const EnvelopeT &rhs) {
+  return
+      (lhs.message == rhs.message);
+}
+
+inline bool operator!=(const EnvelopeT &lhs, const EnvelopeT &rhs) {
+    return !(lhs == rhs);
+}
+
 
 inline EnvelopeT *Envelope::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<EnvelopeT>(new EnvelopeT());

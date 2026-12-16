@@ -11,7 +11,7 @@ using global::Google.FlatBuffers;
 
 public enum ProtocolVersion : ushort
 {
-  Current = 3,
+  Current = 5,
 };
 
 public enum GameStatus : byte
@@ -256,6 +256,15 @@ public struct Action : IFlatbufferObject
 #endif
   public byte[] GetConfirmTextArray() { return __p.__vector_as_array<byte>(22); }
   public bool MustUseMtgo { get { int o = __p.__offset(24); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public Haste.Protocol.DamageShare? Damage(int j) { int o = __p.__offset(26); return o != 0 ? (Haste.Protocol.DamageShare?)(new Haste.Protocol.DamageShare()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int DamageLength { get { int o = __p.__offset(26); return o != 0 ? __p.__vector_len(o) : 0; } }
+  public string ManaCost { get { int o = __p.__offset(28); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetManaCostBytes() { return __p.__vector_as_span<byte>(28, 1); }
+#else
+  public ArraySegment<byte>? GetManaCostBytes() { return __p.__vector_as_arraysegment(28); }
+#endif
+  public byte[] GetManaCostArray() { return __p.__vector_as_array<byte>(28); }
 
   public static Offset<Haste.Protocol.Action> CreateAction(FlatBufferBuilder builder,
       uint id = 0,
@@ -268,8 +277,12 @@ public struct Action : IFlatbufferObject
       int mode_maximum = 0,
       VectorOffset choicesOffset = default(VectorOffset),
       StringOffset confirm_textOffset = default(StringOffset),
-      bool must_use_mtgo = false) {
-    builder.StartTable(11);
+      bool must_use_mtgo = false,
+      VectorOffset damageOffset = default(VectorOffset),
+      StringOffset mana_costOffset = default(StringOffset)) {
+    builder.StartTable(13);
+    Action.AddManaCost(builder, mana_costOffset);
+    Action.AddDamage(builder, damageOffset);
     Action.AddConfirmText(builder, confirm_textOffset);
     Action.AddChoices(builder, choicesOffset);
     Action.AddModeMaximum(builder, mode_maximum);
@@ -284,7 +297,7 @@ public struct Action : IFlatbufferObject
     return Action.EndAction(builder);
   }
 
-  public static void StartAction(FlatBufferBuilder builder) { builder.StartTable(11); }
+  public static void StartAction(FlatBufferBuilder builder) { builder.StartTable(13); }
   public static void AddId(FlatBufferBuilder builder, uint id) { builder.AddUint(0, id, 0); }
   public static void AddName(FlatBufferBuilder builder, StringOffset nameOffset) { builder.AddOffset(1, nameOffset.Value, 0); }
   public static void AddIsDefault(FlatBufferBuilder builder, bool isDefault) { builder.AddBool(2, isDefault, false); }
@@ -311,6 +324,13 @@ public struct Action : IFlatbufferObject
   public static void StartChoicesVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
   public static void AddConfirmText(FlatBufferBuilder builder, StringOffset confirmTextOffset) { builder.AddOffset(9, confirmTextOffset.Value, 0); }
   public static void AddMustUseMtgo(FlatBufferBuilder builder, bool mustUseMtgo) { builder.AddBool(10, mustUseMtgo, false); }
+  public static void AddDamage(FlatBufferBuilder builder, VectorOffset damageOffset) { builder.AddOffset(11, damageOffset.Value, 0); }
+  public static VectorOffset CreateDamageVector(FlatBufferBuilder builder, Offset<Haste.Protocol.DamageShare>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreateDamageVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.DamageShare>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateDamageVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.DamageShare>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateDamageVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.DamageShare>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartDamageVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static void AddManaCost(FlatBufferBuilder builder, StringOffset manaCostOffset) { builder.AddOffset(12, manaCostOffset.Value, 0); }
   public static Offset<Haste.Protocol.Action> EndAction(FlatBufferBuilder builder) {
     int o = builder.EndTable();
     return new Offset<Haste.Protocol.Action>(o);
@@ -335,6 +355,9 @@ public struct Action : IFlatbufferObject
     for (var _j = 0; _j < this.ChoicesLength; ++_j) {_o.Choices.Add(this.Choices(_j));}
     _o.ConfirmText = this.ConfirmText;
     _o.MustUseMtgo = this.MustUseMtgo;
+    _o.Damage = new List<Haste.Protocol.DamageShareT>();
+    for (var _j = 0; _j < this.DamageLength; ++_j) {_o.Damage.Add(this.Damage(_j).HasValue ? this.Damage(_j).Value.UnPack() : null);}
+    _o.ManaCost = this.ManaCost;
   }
   public static Offset<Haste.Protocol.Action> Pack(FlatBufferBuilder builder, ActionT _o) {
     if (_o == null) return default(Offset<Haste.Protocol.Action>);
@@ -358,6 +381,13 @@ public struct Action : IFlatbufferObject
       _choices = CreateChoicesVector(builder, __choices);
     }
     var _confirm_text = _o.ConfirmText == null ? default(StringOffset) : builder.CreateString(_o.ConfirmText);
+    var _damage = default(VectorOffset);
+    if (_o.Damage != null) {
+      var __damage = new Offset<Haste.Protocol.DamageShare>[_o.Damage.Count];
+      for (var _j = 0; _j < __damage.Length; ++_j) { __damage[_j] = Haste.Protocol.DamageShare.Pack(builder, _o.Damage[_j]); }
+      _damage = CreateDamageVector(builder, __damage);
+    }
+    var _mana_cost = _o.ManaCost == null ? default(StringOffset) : builder.CreateString(_o.ManaCost);
     return CreateAction(
       builder,
       _o.Id,
@@ -370,7 +400,9 @@ public struct Action : IFlatbufferObject
       _o.ModeMaximum,
       _choices,
       _confirm_text,
-      _o.MustUseMtgo);
+      _o.MustUseMtgo,
+      _damage,
+      _mana_cost);
   }
 }
 
@@ -387,6 +419,8 @@ public class ActionT
   public List<string> Choices { get; set; }
   public string ConfirmText { get; set; }
   public bool MustUseMtgo { get; set; }
+  public List<Haste.Protocol.DamageShareT> Damage { get; set; }
+  public string ManaCost { get; set; }
 
   public ActionT() {
     this.Id = 0;
@@ -400,6 +434,8 @@ public class ActionT
     this.Choices = null;
     this.ConfirmText = null;
     this.MustUseMtgo = false;
+    this.Damage = null;
+    this.ManaCost = null;
   }
 }
 
@@ -420,6 +456,95 @@ static public class ActionVerify
       && verifier.VerifyVectorOfStrings(tablePos, 20 /*Choices*/, false)
       && verifier.VerifyString(tablePos, 22 /*ConfirmText*/, false)
       && verifier.VerifyField(tablePos, 24 /*MustUseMtgo*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyVectorOfTables(tablePos, 26 /*Damage*/, Haste.Protocol.DamageShareVerify.Verify, false)
+      && verifier.VerifyString(tablePos, 28 /*ManaCost*/, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
+public struct DamageShare : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static DamageShare GetRootAsDamageShare(ByteBuffer _bb) { return GetRootAsDamageShare(_bb, new DamageShare()); }
+  public static DamageShare GetRootAsDamageShare(ByteBuffer _bb, DamageShare obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public DamageShare __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public int TargetId { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Minimum { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Maximum { get { int o = __p.__offset(8); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Amount { get { int o = __p.__offset(10); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+
+  public static Offset<Haste.Protocol.DamageShare> CreateDamageShare(FlatBufferBuilder builder,
+      int target_id = 0,
+      int minimum = 0,
+      int maximum = 0,
+      int amount = 0) {
+    builder.StartTable(4);
+    DamageShare.AddAmount(builder, amount);
+    DamageShare.AddMaximum(builder, maximum);
+    DamageShare.AddMinimum(builder, minimum);
+    DamageShare.AddTargetId(builder, target_id);
+    return DamageShare.EndDamageShare(builder);
+  }
+
+  public static void StartDamageShare(FlatBufferBuilder builder) { builder.StartTable(4); }
+  public static void AddTargetId(FlatBufferBuilder builder, int targetId) { builder.AddInt(0, targetId, 0); }
+  public static void AddMinimum(FlatBufferBuilder builder, int minimum) { builder.AddInt(1, minimum, 0); }
+  public static void AddMaximum(FlatBufferBuilder builder, int maximum) { builder.AddInt(2, maximum, 0); }
+  public static void AddAmount(FlatBufferBuilder builder, int amount) { builder.AddInt(3, amount, 0); }
+  public static Offset<Haste.Protocol.DamageShare> EndDamageShare(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.DamageShare>(o);
+  }
+  public DamageShareT UnPack() {
+    var _o = new DamageShareT();
+    this.UnPackTo(_o);
+    return _o;
+  }
+  public void UnPackTo(DamageShareT _o) {
+    _o.TargetId = this.TargetId;
+    _o.Minimum = this.Minimum;
+    _o.Maximum = this.Maximum;
+    _o.Amount = this.Amount;
+  }
+  public static Offset<Haste.Protocol.DamageShare> Pack(FlatBufferBuilder builder, DamageShareT _o) {
+    if (_o == null) return default(Offset<Haste.Protocol.DamageShare>);
+    return CreateDamageShare(
+      builder,
+      _o.TargetId,
+      _o.Minimum,
+      _o.Maximum,
+      _o.Amount);
+  }
+}
+
+public class DamageShareT
+{
+  public int TargetId { get; set; }
+  public int Minimum { get; set; }
+  public int Maximum { get; set; }
+  public int Amount { get; set; }
+
+  public DamageShareT() {
+    this.TargetId = 0;
+    this.Minimum = 0;
+    this.Maximum = 0;
+    this.Amount = 0;
+  }
+}
+
+
+static public class DamageShareVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyField(tablePos, 4 /*TargetId*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 6 /*Minimum*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 8 /*Maximum*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 10 /*Amount*/, 4 /*int*/, 4, false)
       && verifier.VerifyTableEnd(tablePos);
   }
 }

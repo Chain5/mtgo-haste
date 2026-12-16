@@ -12,7 +12,7 @@ namespace protocol = Haste::Protocol;
 
 namespace {
 
-constexpr float CardRatio = 63.0F / 88.0F;
+constexpr float CardRatio = 288.0F / 395.0F; // of the pictures the agent makes
 constexpr float Margin = 8;
 constexpr float AttachmentOffset = 0.18F; // of the card's height: the name of the card behind stays readable
 
@@ -58,12 +58,20 @@ public:
         }
     }
 
-    // All in the same place, the last one on top.
+    // From the top, each card under the name of the one before it. The oldest ones that do not fit are left out.
     void placePile(const Cards& cards, const Rect& area) {
+        constexpr float NameShare = 0.115F; // of the card's height
+        constexpr float MinNameShare = 0.09F; // closer, the names cannot be read
+
         const float cardHeight = std::min(area.height, area.width / CardRatio);
-        for (const protocol::CardT* card : cards) {
-            placements_.push_back(
-                {card->id, area.x + area.width / 2, area.y + area.height / 2, cardHeight * CardRatio, cardHeight, false});
+        const float room = area.height - cardHeight;
+        const auto cardsThatFit = static_cast<std::size_t>(room / (cardHeight * MinNameShare)) + 1;
+        const auto gapCount = static_cast<float>(std::min(cards.size(), cardsThatFit)) - 1;
+        const float step = gapCount > 0 ? std::min(cardHeight * NameShare, room / gapCount) : 0;
+        float y = area.y + cardHeight / 2;
+        for (const protocol::CardT* card : cards | std::views::drop(cards.size() - std::min(cards.size(), cardsThatFit))) {
+            placements_.push_back({card->id, area.x + area.width / 2, y, cardHeight * CardRatio, cardHeight, false});
+            y += step;
         }
     }
 
@@ -80,6 +88,31 @@ public:
         for (const protocol::CardT* card : cards) {
             placements_.push_back({card->id, area.x + area.width / 2, y, cardWidth, cardHeight, false});
             y += step;
+        }
+    }
+
+    // In rows from the top. Only whole rows, so nothing sticks out of the area.
+    void placeOpenPile(const Cards& cards, OpenPile& openPile, const Rect& area) {
+        constexpr int ColumnCount = 6;
+        constexpr float MaxCardHeightShare = 0.31F; // three rows
+
+        const float cardWidth = std::min((area.width + Margin) / ColumnCount - Margin, area.height * MaxCardHeightShare * CardRatio);
+        const float cardHeight = cardWidth / CardRatio;
+        const int columns = static_cast<int>((area.width + Margin) / (cardWidth + Margin));
+        const int visibleRows = std::max(1, static_cast<int>((area.height + Margin) / (cardHeight + Margin)));
+        const int rowCount = (static_cast<int>(cards.size()) + columns - 1) / columns;
+        openPile.lastFirstRow = std::max(0, rowCount - visibleRows);
+        openPile.firstRow = std::clamp(openPile.firstRow, 0, openPile.lastFirstRow);
+        openPile.firstCard = placements_.size();
+
+        const int firstShown = openPile.firstRow * columns;
+        const int endShown = std::min(static_cast<int>(cards.size()), firstShown + visibleRows * columns);
+        for (int index = firstShown; index < endShown; ++index) {
+            const int place = index - firstShown;
+            placements_.push_back({cards[cards.size() - 1 - static_cast<std::size_t>(index)]->id,
+                                   area.x + cardWidth / 2 + static_cast<float>(place % columns) * (cardWidth + Margin),
+                                   area.y + cardHeight / 2 + static_cast<float>(place / columns) * (cardHeight + Margin), cardWidth,
+                                   cardHeight, false});
         }
     }
 
@@ -104,7 +137,7 @@ private:
 
 } // namespace
 
-TableLayout layoutTable(const GameState& gameState, float width, float height) {
+TableLayout layoutTable(const GameState& gameState, float width, float height, std::optional<Pile> openPile, int firstRow) {
     const float leftWidth = width * 0.14F;
     const float rightWidth = width * 0.2F;
     const float centerWidth = width - leftWidth - rightWidth;
@@ -201,21 +234,46 @@ TableLayout layoutTable(const GameState& gameState, float width, float height) {
     placer.placeRow(local.creatures, row(2 * rowHeight));
     placer.placeRow(local.others, row(3 * rowHeight));
 
+    const float graveyardWidth = leftWidth * 0.58F; // the exile is seldom as full
     const float pileHeight = (height - 2 * panelHeight) / 2;
-    placer.placePile(opponent.graveyard, inset({0, panelHeight, leftWidth / 2, pileHeight}));
-    placer.placePile(opponent.exile, inset({leftWidth / 2, panelHeight, leftWidth / 2, pileHeight}));
-    placer.placePile(local.graveyard, inset({0, panelHeight + pileHeight, leftWidth / 2, pileHeight}));
-    placer.placePile(local.exile, inset({leftWidth / 2, panelHeight + pileHeight, leftWidth / 2, pileHeight}));
+    const Cards* openCards = nullptr;
+    const auto placePile = [&](const Cards& cards, std::uint8_t seat, bool isExile) {
+        const Pile pile{seat, isExile};
+        const Rect area = inset({isExile ? graveyardWidth : 0, panelHeight + (seat == localSeat ? pileHeight : 0),
+                                 isExile ? leftWidth - graveyardWidth : graveyardWidth, pileHeight});
+        constexpr float TitleHeight = 14;
+        layout.piles.push_back({pile, area, cards.size()});
+        if (openPile == pile && !cards.empty()) {
+            openCards = &cards;
+        } else {
+            placer.placePile(cards, {area.x, area.y + TitleHeight, area.width, area.height - TitleHeight});
+        }
+    };
+    const std::uint8_t opponentSeat = localSeat == 1 ? 2 : 1;
+    placePile(opponent.graveyard, opponentSeat, false);
+    placePile(opponent.exile, opponentSeat, true);
+    placePile(local.graveyard, localSeat, false);
+    placePile(local.exile, localSeat, true);
 
     placer.placeRow(hand, inset({leftWidth, height - handHeight, centerWidth, handHeight}));
     placer.placeColumn(stack, layout.stackArea);
     placer.placeRow(revealed, inset({width - rightWidth, height * 0.45F, rightWidth, height * 0.15F}));
     placer.placeRow(shown, inset({leftWidth, height * 0.3F, centerWidth, height * 0.3F}));
+    if (openCards != nullptr) {
+        constexpr float TitleHeight = 36;
+        layout.openPile = {*openPile, inset({leftWidth, 0, centerWidth, height}), openCards->size(), 0, firstRow, 0};
+        const Rect cardArea = inset(layout.openPile->area);
+        placer.placeOpenPile(*openCards, *layout.openPile,
+                             {cardArea.x, cardArea.y + TitleHeight, cardArea.width, cardArea.height - TitleHeight});
+    }
     return layout;
 }
 
 std::int32_t cardAt(const TableLayout& tableLayout, float x, float y) {
-    for (const CardPlacement& placement : tableLayout.cards | std::views::reverse) {
+    // The open pile hides the table, also between its cards.
+    const bool isInOpenPile = tableLayout.openPile && contains(tableLayout.openPile->area, x, y);
+    const std::size_t firstCard = isInOpenPile ? tableLayout.openPile->firstCard : 0;
+    for (const CardPlacement& placement : tableLayout.cards | std::views::drop(firstCard) | std::views::reverse) {
         const float width = placement.isTapped ? placement.height : placement.width;
         const float height = placement.isTapped ? placement.width : placement.height;
         if (contains({placement.x - width / 2, placement.y - height / 2, width, height}, x, y)) {
@@ -242,6 +300,39 @@ std::vector<Rect> layoutButtons(const Rect& area, std::size_t count) {
                            top + static_cast<float>(index / columnCount) * (ButtonHeight + Gap), columnWidth - 2 * Gap, ButtonHeight});
     }
     return buttons;
+}
+
+Rect layoutDamage(const CardPlacement& placement) {
+    const float width = placement.width * 0.94F;
+    const float height = placement.width * 0.34F;
+    return {placement.x - width / 2, placement.y - height / 2, width, height};
+}
+
+Rect layoutDamage(const Rect& playerPanel) {
+    return {playerPanel.x + playerPanel.width * 0.5F, playerPanel.y + playerPanel.height * 0.64F, playerPanel.width * 0.46F,
+            playerPanel.height * 0.3F};
+}
+
+int damageArrowAt(const Rect& damageArea, float x, float y) {
+    if (!contains(damageArea, x, y)) {
+        return 0;
+    }
+    const float share = (x - damageArea.x) / damageArea.width;
+    return share < 1.0F / 3 ? -1 : share > 2.0F / 3 ? 1 : 0;
+}
+
+Rect layoutPreview(const CardPlacement& placement, float ratio, float width, float height) {
+    constexpr float LongSideShare = 0.7F; // of the window's height
+
+    constexpr float MaxWidthShare = 0.4F; // so that one side always has room for it
+
+    const float previewWidth = std::min(height * LongSideShare * std::min(ratio, 1.0F), width * MaxWidthShare);
+    const float previewHeight = previewWidth / ratio;
+    const float halfCard = (placement.isTapped ? placement.height : placement.width) / 2;
+    const float rightOfCard = placement.x + halfCard + Margin;
+    const float leftOfCard = placement.x - halfCard - Margin - previewWidth;
+    return {rightOfCard + previewWidth <= width ? rightOfCard : std::max(0.0F, leftOfCard),
+            std::clamp(placement.y - previewHeight / 2, 0.0F, height - previewHeight), previewWidth, previewHeight};
 }
 
 bool contains(const Rect& rect, float x, float y) {

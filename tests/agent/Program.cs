@@ -7,6 +7,7 @@ using Haste.Agent;
 using Haste.Protocol;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Play;
+using MtgoCounter = WotC.MtGO.Client.Model.Play.Counter;
 
 // GameCapture and GameReader against a made-up game, implemented by proxies over MTGO's own interfaces.
 
@@ -160,6 +161,40 @@ Check(Run(new() { ActionId = 1, Choice = 1 }) is not null, "a choice that does n
 FakeObject.Of(manaPool).GetItem = _ => [];
 Check(gameReader.ReadUpdate()!.Game.Prompt.Options.Count == 1, "with an empty pool there is nothing to pay with");
 
+// Combat damage: 3 from an attacker, at least 1 to the bear.
+IDistribution bearShare = Fake<IDistribution>(("Target", bear), ("Minimum", 1), ("Maximum", 3), ("Value", 3));
+IDistribution wolfShare = Fake<IDistribution>(("Target", wolf), ("Minimum", 0), ("Maximum", 3), ("Value", 0));
+FakeObject.Of(game)["Prompt"] = Fake<IGamePrompt>(("Text", "Assign"), ("Options", new Dictionary<ActionType, IList<IGameAction>>
+{
+    [ActionType.ChooseOption] = [okAction],
+    [ActionType.DistributeAmongTargets] = [Fake<ICombatDamageAssignmentAction>(
+        ("Name", "Damage"), ("ActionType", ActionType.DistributeAmongTargets), ("MinimumTotal", 3), ("MaximumTotal", 3),
+        ("Distributions", new List<IDistribution> { bearShare, wolfShare }))],
+}));
+ActionT damageOption = gameReader.ReadUpdate()!.Game.Prompt.Options.Single();
+Check(damageOption is { Name: "OK", IsDefault: true, MustUseMtgo: false }, "the division takes the place of OK");
+Check(damageOption.Damage.Select(share => (share.TargetId, share.Amount)).SequenceEqual([(7, 3), (9, 0)]), "with what MTGO proposes");
+Check(Run(new() { Targets = [Targets(0, 7, 9)] }) is not null, "all the combat damage must be assigned");
+Check(Run(new() { Targets = [Targets(0, 9, 9, 9)] }) is not null, "nobody gets less than the minimum");
+Check(Run(new() { Targets = [Targets(0, 7, 9, 1234)] }) is not null && bearShare.Value == 3, "or damage from nowhere, and nothing changes");
+Check(Run(new() { Targets = [Targets(0, 7, 9, 9)] }) is null && (bearShare.Value, wolfShare.Value) == (1, 2), "the damage is divided");
+Check(sent.Skip(sent.Count - 2).SequenceEqual(["Damage", "OK"]), "and then confirmed");
+
+FakeObject.Of(bear)["Counters"] = new Dictionary<MtgoCounter, int>
+{
+    [MtgoCounter.PlusOnePlusOne] = 2, [MtgoCounter.MinusZeroMinusTwo] = 1, [MtgoCounter.Charge] = 1,
+};
+Check(gameReader.ReadUpdate()!.Cards.Single().Counters.Select(counter => counter.Name).SequenceEqual(["+1/+1", "-0/-2", "charge"]), "counters have their printed name");
+
+// What an action costs.
+Check(CostOf("Cast", CardZone.Hand) == "1R", "a spell costs what is on the card");
+Check(CostOf("Cast", CardZone.Graveyard, "Flashback {2R}") == "2R", "from the graveyard, its flashback");
+Check(CostOf("Cast", CardZone.Hand, "You may sacrifice two Mountains rather than pay this spell's mana cost.") == "", "or who knows");
+Check(CostOf("{1}, {T}: Add {W}.", CardZone.Battlefield) == "1" && CostOf("Forestcycling {1}", CardZone.Hand) == "1", "an ability says it");
+Check(CostOf("Attack Alice", CardZone.Battlefield) == "", "an attack costs nothing");
+FakeObject.Of(bear)["RulesText"] = "Red spells you cast cost {1} less to cast.";
+Check(CostOf("Cast", CardZone.Hand) == "", "something on the battlefield makes it cheaper");
+
 FakeObject.Of(game)["IsReplay"] = true;
 Check(Run(new() { ActionId = 0 }) is not null, "nothing is ever sent from a replay");
 
@@ -196,6 +231,20 @@ static void GiveAction(IGameCard card, ICardAction cardAction)
     object list = DispatchProxy.Create(typeof(IGameCard).GetProperty("Actions")!.PropertyType, typeof(FakeObject));
     FakeObject.Of(list).Items = new List<ICardAction> { cardAction };
     FakeObject.Of(card)["Actions"] = list;
+}
+
+string CostOf(string actionName, CardZone zone, string rulesText = "")
+{
+    IGameCard card = FakeCard(30, "Shock", localPlayer, zone);
+    (FakeObject.Of(card)["ManaCost"], FakeObject.Of(card)["RulesText"]) = ("1R", rulesText);
+    ICardAction cardAction = FakeCardAction(actionName);
+    FakeObject.Of(cardAction)["Card"] = card;
+    GiveAction(card, cardAction);
+    cards.Add(card);
+    string manaCost = gameReader.ReadUpdate()!.Cards.Single(sentCard => sentCard.Id == 30).Actions.Single().ManaCost;
+    cards.Remove(card);
+    gameReader.ReadUpdate();
+    return manaCost;
 }
 
 static ICardAction FakeCardAction(string name, params ITargetSet[] targetSets) => Fake<ICardAction>(

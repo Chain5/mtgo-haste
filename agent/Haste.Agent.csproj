@@ -23,6 +23,10 @@
     <Reference Include="WotC.MtGO.Client.Common" HintPath="../external/mtgo/WotC.MtGO.Client.Common.dll" Private="false" />
     <Reference Include="WotC.MtGO.Client.Model.Reference" HintPath="../external/mtgo/WotC.MtGO.Client.Model.Reference.dll" Private="false" />
     <Reference Include="Mtgo.Shared.Parser.Attributes" HintPath="../external/mtgo/Mtgo.Shared.Parser.Attributes.dll" Private="false" />
+    <Reference Include="WotC.MtGO.Client.Model.Core" HintPath="../external/mtgo/WotC.MtGO.Client.Model.Core.dll" Private="false" />
+    <Reference Include="Card" HintPath="../external/mtgo/Card.dll" Private="false" />
+    <Reference Include="Core" HintPath="../external/mtgo/Core.dll" Private="false" />
+    <Reference Include="Frames.Framework" HintPath="../external/mtgo/Frames.Framework.dll" Private="false" />
     <Reference Include="System.Text.Json" HintPath="../external/mtgo/System.Text.Json.dll" Private="false" />
   </ItemGroup>
 
