@@ -6,6 +6,8 @@ using System.Reflection;
 using Haste.Agent;
 using Haste.Protocol;
 using WotC.MtGO.Client.Model;
+using WotC.MtGO.Client.Model.Chat;
+using WotC.MtGO.Client.Model.Chat.ClientActions;
 using WotC.MtGO.Client.Model.Play;
 using MtgoCounter = WotC.MtGO.Client.Model.Play.Counter;
 
@@ -153,7 +155,7 @@ IManaPoolAction manaPoolAction = Fake<IManaPoolAction>(
 FakeObject.Of(manaPool)["ManaAction"] = manaPoolAction;
 
 PromptT sentPrompt = gameReader.ReadUpdate()!.Game.Prompt;
-Check(sentPrompt.Options.Count == 2 && sentPrompt.Options[1].Choices.SequenceEqual(["Use Blue mana"]), "only mana that is there can be used");
+Check(sentPrompt.Options.Count == 2 && sentPrompt.Options[1].Choices.SequenceEqual(["{U} Use Blue mana"]), "only mana that is there can be used");
 Check(Run(new() { ActionId = 0 }) is null && sent.Last() == "OK", "an option of the prompt is sent");
 Check(Run(new() { ActionId = 1, Choice = 0 }) is null && manaPoolAction.SelectedItem == MagicColors.Blue, "the mana is chosen");
 Check(Run(new() { ActionId = 1, Choice = 1 }) is not null, "a choice that does not exist is refused");
@@ -195,6 +197,64 @@ Check(CostOf("Attack Alice", CardZone.Battlefield) == "", "an attack costs nothi
 FakeObject.Of(bear)["RulesText"] = "Red spells you cast cost {1} less to cast.";
 Check(CostOf("Cast", CardZone.Hand) == "", "something on the battlefield makes it cheaper");
 
+// The menu, the stops and the chat.
+IGameAction undo = FakeMenuAction("Undo");
+FakeObject.Of(game)["GlobalActions"] = FakeList<IGameAction>(
+    undo, FakeMenuAction("Turn Off Auto-Yields"), FakeMenuAction("Yield Until Next End Step"), FakeMenuAction("Yield Through This Turn"),
+    FakeMenuAction("Something new"));
+FakeObject.Of(game)["YieldThroughThisTurnPreferences"] = true;
+IGamePlayerYield drawYield = Fake<IGamePlayerYield>(("Phase", GamePhase.Draw));
+IGamePlayerYield endYield = Fake<IGamePlayerYield>(("Phase", GamePhase.EndOfTurn));
+IGamePlayerYieldsCollection yields = Fake<IGamePlayerYieldsCollection>(("Values", new List<IGamePlayerYield> { drawYield, endYield }));
+FakeObject.Of(yields).Methods["get_Item"] = arguments => (GamePhase)arguments[0]! == GamePhase.EndOfTurn ? endYield : drawYield;
+FakeObject.Of(game)["GamePlayerYields"] = yields;
+IGamePlayerStop drawStop = Fake<IGamePlayerStop>(("Phase", GamePhase.Draw), ("IsSetForNextPlayer", true));
+IGamePlayerStopsCollection stops = Fake<IGamePlayerStopsCollection>(("Values", new List<IGamePlayerStop> { drawStop }));
+
+GameInfoT withMenu = new GameReader(game, stops).ReadUpdate()!.Game;
+Check(withMenu.Menu.Count == 4 && withMenu.Menu[0] is { Kind: MenuKind.Undo, IsToggle: false }, "the menu has what the client knows");
+Check(withMenu.Menu[3] is { Kind: MenuKind.YieldThisTurn, IsToggle: true, IsOn: true }, "and says what is on");
+Check(withMenu.Stops[0] is { Phase: Phase.Draw, IsSetOnMine: false, IsSetOnTheirs: true }, "the stops are sent");
+
+Check(RunMenu(new() { Menu = MenuKind.Undo }) is null && sent.Last() == "Undo", "a menu entry is sent");
+Check(RunMenu(new() { Menu = MenuKind.Concede }) is not null, "one that is not there is refused");
+FakeObject.Of(game)["ActivePlayer"] = opponent;
+int sentCount = sent.Count;
+Check(RunMenu(new() { Menu = MenuKind.YieldUntilEndStep }) is null && endYield is { IsYieldForNextPlayer: true, IsYieldForLocalPlayer: false }, "pass until the end of their turn");
+Check(sent.Count == sentCount, "which is only a mark");
+Check(RunStop(isMine: true, isYield: true) is null && drawYield.IsYieldForLocalPlayer && !endYield.IsYieldForNextPlayer, "one mark at a time");
+Check(RunStop(isMine: true, isYield: true) is null && !drawYield.IsYieldForLocalPlayer, "again, and it goes away");
+Check(RunStop(isMine: false, isYield: false) is null && !drawStop.IsSetForNextPlayer, "a stop is turned off");
+RunStop(isMine: true, isYield: true);
+Check(RunMenu(new() { Menu = MenuKind.ClearYields }) is null && !drawYield.IsYieldForLocalPlayer && sent.Last() == "Turn Off Auto-Yields", "all the automation is cleared");
+
+FakeObject.Of(game)["Prompt"] = prompt;
+Check(Run(new() { Pass = PassMode.ThisTurn }) is null && okAction.SelectedModifiers == ActionModifiers.YieldThroughThisTurn, "OK can pass the turn");
+Check(Run(new() { HoldsPriority = true }) is null && okAction.SelectedModifiers == ActionModifiers.RetainPriority, "or keep priority");
+Check(Run(new()) is null && okAction.SelectedModifiers == ActionModifiers.None, "and the next one is a plain OK");
+
+List<IChatMessage> logMessages = [Fake<IChatMessage>(("Message", "@PAlice mulligans."))];
+IExtendedObservableCollection<IChatMessage> logLines = Fake<IExtendedObservableCollection<IChatMessage>>();
+FakeObject.Of(logLines).Items = logMessages;
+FakeObject.Of(game)["LogChannel"] = Fake<IGameLogChannel>(("Messages", logLines));
+IGameChatChannel chatChannel = Fake<IGameChatChannel>();
+List<object?> chatActions = [];
+FakeObject.Of(chatChannel).Methods["Process"] = arguments =>
+{
+    chatActions.Add(arguments[0]);
+    return true;
+};
+FakeObject.Of(game)["ChatChannel"] = chatChannel;
+gameReader.ReadUpdate();
+logMessages.Add(Fake<IChatMessage>(("Message", "@PAlice plays Island.")));
+ulong tableSequence = gameReader.TableSequence;
+UpdateT withLine = gameReader.ReadUpdate()!;
+Check(withLine.Game is null && withLine.ChatLines.Single() is { IsChat: false, Text: "@PAlice plays Island." }, "only the new line of the log is sent");
+Check(gameReader.TableSequence == tableSequence, "and it makes no answer stale");
+Check(gameReader.LastSnapshot().ChatLines.Count == 2, "a new client gets them all");
+Check(RunMenu(new() { Kind = CommandKind.Chat, Text = "hi\n" }) is null && chatActions.Single() is SendChatMessageAction { Message: "hi" }, "the player writes in the chat");
+Check(RunMenu(new() { Kind = CommandKind.Chat, Text = " " }) is not null && chatActions.Count == 1, "but not nothing");
+
 FakeObject.Of(game)["IsReplay"] = true;
 Check(Run(new() { ActionId = 0 }) is not null, "nothing is ever sent from a replay");
 
@@ -210,6 +270,25 @@ Check(IsRejected(ProtocolWriter.ToFrame(new HelloT())), "a message that is not a
 Console.WriteLine("OK");
 
 string? Run(CommandT command) => CommandRunner.Run(game, command);
+
+string? RunMenu(CommandT command)
+{
+    command.Kind = command.Kind == CommandKind.Action ? CommandKind.Menu : command.Kind;
+    return GameMenu.Run(game, stops, command);
+}
+
+string? RunStop(bool isMine, bool isYield) =>
+    GameMenu.Run(game, stops, new() { Kind = CommandKind.Stop, Phase = Phase.Draw, IsMine = isMine, IsYield = isYield });
+
+static IGameAction FakeMenuAction(string name) => Fake<IGameAction>(("Name", name));
+
+static IExtendedObservableCollection<T> FakeList<T>(params T[] items)
+    where T : class
+{
+    IExtendedObservableCollection<T> list = Fake<IExtendedObservableCollection<T>>();
+    FakeObject.Of(list).Items = items;
+    return list;
+}
 
 static bool IsRejected(byte[] frame)
 {

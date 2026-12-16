@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 #include "haste_generated.h"
 
@@ -18,6 +19,8 @@ public:
     const Haste::Protocol::GameInfoT& game() const { return game_; }
     const std::unordered_map<std::uint8_t, Haste::Protocol::PlayerT>& playersBySeat() const { return playersBySeat_; }
     const std::unordered_map<std::int32_t, Haste::Protocol::CardT>& cardsById() const { return cardsById_; }
+    // The game's log and the chat, from the first line.
+    const std::vector<Haste::Protocol::ChatLineT>& chatLines() const { return chatLines_; }
 
 private:
     bool hasSnapshot_ = false;
@@ -25,6 +28,7 @@ private:
     Haste::Protocol::GameInfoT game_;
     std::unordered_map<std::uint8_t, Haste::Protocol::PlayerT> playersBySeat_;
     std::unordered_map<std::int32_t, Haste::Protocol::CardT> cardsById_;
+    std::vector<Haste::Protocol::ChatLineT> chatLines_;
 };
 
 } // namespace haste

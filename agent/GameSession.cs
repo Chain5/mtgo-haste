@@ -7,9 +7,11 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using Haste.Protocol;
+using WotC.MtGO.Client.Common.ServiceLocation;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Play;
 using WotC.MtGO.Client.Model.Play.Tournaments;
+using WotC.MtGO.Client.Model.Settings;
 
 namespace Haste.Agent;
 
@@ -23,7 +25,7 @@ internal sealed class GameSession(IGame _game)
     private static GameSession? _current;
 
     private readonly GameCapture _gameCapture = new(_game);
-    private readonly GameReader _gameReader = new(_game);
+    private readonly GameReader _gameReader = new(_game, Stops());
     private readonly Stopwatch _clock = new();
     private StreamWriter? _captureWriter;
     private FileStream? _frameWriter;
@@ -58,9 +60,22 @@ internal sealed class GameSession(IGame _game)
         _game.CurrentAnimationChanged += (_, _) => OnEvent(nameof(_game.CurrentAnimationChanged));
         _game.PlayersReordered += (_, _) => OnEvent(nameof(_game.PlayersReordered));
         _game.IsSpecialStepChanged += (_, _) => OnEvent(nameof(_game.IsSpecialStepChanged));
+        _game.ChatReceived += (_, _) => OnEvent(nameof(_game.ChatReceived));
+        _game.NewUserChatReceived += (_, _) => OnEvent(nameof(_game.NewUserChatReceived));
+        _game.PropertyChanged += (_, changed) =>
+        {
+            if (changed.PropertyName?.EndsWith("Preferences") == true)
+                OnEvent(changed.PropertyName);
+        };
+        if (_game.GamePlayerYields is not null)
+            _game.GamePlayerYields.ValueChanged += (_, _) => OnEvent(nameof(_game.GamePlayerYields));
         _game.GameActionPerformed += (_, _) => OnEvent(nameof(_game.GameActionPerformed));
         OnEvent("Started");
     }
+
+    // They are a setting: the same in every game.
+    private static IGamePlayerStopsCollection? Stops() =>
+        ObjectProvider.Get<ISettings>().GetSetting(SettingName.GamePlayStops1v1) as IGamePlayerStopsCollection;
 
     private string? Run(CommandT command)
     {
@@ -68,11 +83,21 @@ internal sealed class GameSession(IGame _game)
         if (_isClosed)
             return "The game is over";
 
-        // Without this, an OK meant for one spell would let the next one resolve.
-        string? refusal = command.Sequence < _gameReader.TableSequence ? "The game has changed: look again" : CommandRunner.Run(_game, command);
+        string? refusal;
+        if (command.Kind != CommandKind.Action)
+            refusal = GameMenu.Run(_game, Stops(), command);
+        else if (command.Sequence < _gameReader.TableSequence) // An OK meant for one spell would let the next one resolve.
+            refusal = "The game has changed: look again";
+        else
+            refusal = CommandRunner.Run(_game, command);
         WriteLine(new()
         {
             ["command"] = command.ActionId,
+            ["kind"] = command.Kind.ToString(),
+            ["menu"] = command.Menu.ToString(),
+            ["phase"] = command.Phase.ToString(),
+            ["pass"] = command.Pass.ToString(),
+            ["holdsPriority"] = command.HoldsPriority,
             ["ms"] = _clock.ElapsedMilliseconds,
             ["sequence"] = command.Sequence,
             ["card"] = command.CardId,
@@ -157,7 +182,13 @@ internal sealed class GameSession(IGame _game)
         }
 
         if (_current == this)
+        {
             update.Cards.ForEach(card => AgentLog.Guard(() => CardImages.Request(card.CatalogId)));
+            foreach (IGamePlayer gamePlayer in _game.Players)
+            {
+                AgentLog.Guard(() => CardImages.RequestAvatar(gamePlayer.User?.CurrentAvatar));
+            }
+        }
     }
 
     // Drawing a card takes a moment: done now, the player draws it with its picture.

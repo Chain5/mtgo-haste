@@ -6,7 +6,7 @@
 namespace Haste.Protocol;
 
 // Bump on any change an older client or agent cannot read.
-enum ProtocolVersion : ushort { Current = 5 }
+enum ProtocolVersion : ushort { Current = 6 }
 
 enum GameStatus : ubyte { Unknown = 0, NotStarted, Started, Finished }
 
@@ -23,6 +23,17 @@ enum Zone : ubyte {
 }
 
 enum Color : ubyte { Unknown = 0, White, Blue, Black, Red, Green, Colorless }
+
+// What MTGO offers with the right button on the table.
+enum MenuKind : ubyte {
+  Unknown = 0, Undo, Concede, ClearYields, YieldUntilEndStep, YieldThisTurn, StackAbilities, NoPossiblePlay,
+  YieldOpponentActions
+}
+
+// How far an OK passes: this time, until somebody does something, or to the end of the turn.
+enum PassMode : ubyte { Once = 0, UntilResponse, ThisTurn }
+
+enum CommandKind : ubyte { Action = 0, Menu, Stop, Chat }
 
 table Hello {
   protocol_version: ushort;
@@ -72,6 +83,11 @@ table Prompt {
   options: [Action];
 }
 
+table MenuEntry { kind: MenuKind; name: string; is_toggle: bool; is_on: bool; }
+
+// Where MTGO waits for the player in a step, or passes by itself until it. One for the player's own turn, one for the others'.
+table Stop { phase: Phase; is_set_on_mine: bool; is_set_on_theirs: bool; is_yield_to_mine: bool; is_yield_to_theirs: bool; }
+
 // Players are named by their seat, which MTGO counts from 1. 0 means nobody.
 table GameInfo {
   game_id: int;
@@ -84,6 +100,8 @@ table GameInfo {
   clock_seat: ubyte;
   winner_seats: [ubyte];
   prompt: Prompt;
+  menu: [MenuEntry];
+  stops: [Stop];
 }
 
 table Mana { color: Color; amount: int; }
@@ -101,6 +119,7 @@ table Player {
   energy: int;
   clock_seconds: int;
   mana: [Mana];
+  avatar_id: int; // the agent leaves its picture in avatars/<avatar_id>.png, next to the cards. 0 when they have none
 }
 
 // The name is the printed one: "+1/+1", "charge".
@@ -139,6 +158,9 @@ table Card {
   actions: [Action];
 }
 
+// A line of the game's log, with MTGO's marks: "@P" before a player, "@[Shock@:1234,56:@]" for a card. Or of the chat, as written.
+table ChatLine { is_chat: bool; sender: string; text: string; }
+
 // What changed, applied all together: the client never shows a half-made move. Each player and card here replaces
 // what was known about it, and a missing `game` means it did not change.
 // A snapshot is the whole game and starts over. The agent sends one to every client that connects, and at the start of
@@ -151,9 +173,10 @@ table Update {
   players: [Player];
   cards: [Card];
   removed_card_ids: [int];
+  chat_lines: [ChatLine]; // the new ones; in a snapshot, all
 }
 
-// From the client: do this action. The agent does it only if what the player was looking at is still true.
+// From the client: do this. The agent does an action only if what the player was looking at is still true; the other kinds always.
 table Command {
   sequence: ulong; // the last update the player had seen
   card_id: int; // 0 for an option of the prompt
@@ -161,6 +184,14 @@ table Command {
   choice: int; // index in Action.choices
   modes: [ubyte]; // Mode.index
   targets: [TargetChoice];
+  kind: CommandKind;
+  pass: PassMode; // for an OK
+  holds_priority: bool; // after this action, the player wants to do another before anybody answers
+  menu: MenuKind;
+  phase: Phase; // of the stop to turn on or off
+  is_mine: bool; // the stop of the player's own turn
+  is_yield: bool; // not the stop: pass until there
+  text: string; // to write in the chat
 }
 
 // An id repeated in a distributed set means more of the total: [7, 7, 9] is two to 7 and one to 9.

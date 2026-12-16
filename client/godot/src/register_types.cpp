@@ -2,6 +2,7 @@
 #include <godot_cpp/godot.hpp>
 
 #include "card_view.h"
+#include "chat_panel.h"
 #include "haste_table.h"
 
 namespace {
@@ -9,6 +10,7 @@ namespace {
 void initialize(godot::ModuleInitializationLevel level) {
     if (level == godot::MODULE_INITIALIZATION_LEVEL_SCENE) {
         GDREGISTER_INTERNAL_CLASS(haste::CardView);
+        GDREGISTER_INTERNAL_CLASS(haste::ChatPanel);
         GDREGISTER_CLASS(haste::HasteTable);
     }
 }

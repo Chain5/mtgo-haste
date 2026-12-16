@@ -49,7 +49,7 @@ internal static class GameActions
                 return GameCapture.ReadManaPool(ManaPoolOf(game))
                     .Where(manaPoolItem => manaPoolItem.Amount > 0 && manaPoolAction.ManaPoolColors.HasFlag(manaPoolItem.Color))
                     .Select(manaPoolItem => Choice(
-                        $"Use {manaPoolItem.Color} mana {manaPoolItem.RestrictionString}".TrimEnd(),
+                        $"{SymbolOf(manaPoolItem.Color)} Use {manaPoolItem.Color} mana {manaPoolItem.RestrictionString}".TrimEnd(),
                         () => (manaPoolAction.SelectedItem, manaPoolAction.SelectedID) = (manaPoolItem.Color, manaPoolItem.ID)))
                     .ToList();
             case IManaPoolAction chooseColorAction:
@@ -58,7 +58,7 @@ internal static class GameActions
                     MagicColors.White, MagicColors.Blue, MagicColors.Black, MagicColors.Red, MagicColors.Green, MagicColors.Colorless,
                 }
                     .Where(color => chooseColorAction.ManaPoolColors.HasFlag(color))
-                    .Select(color => Choice(color.ToString(), () => chooseColorAction.SelectedItem = color))
+                    .Select(color => Choice($"{SymbolOf(color)} {color}", () => chooseColorAction.SelectedItem = color))
                     .ToList();
             case INumericAction numericAction:
                 // ponytail: only the first MaxChoices numbers, the rest in MTGO.
@@ -106,6 +106,9 @@ internal static class GameActions
             .OrderBy(index => index)
             .Select(index => ((byte)index, cardAction.ModeIDs?.ElementAtOrDefault(index) ?? 0, cardAction.ModeOptions![index]))
             .ToList();
+
+    // As in the text of a card, "{G}": the client draws it.
+    private static string SymbolOf(MagicColors color) => $"{{{(color == MagicColors.Blue ? 'U' : color.ToString()[0])}}}";
 
     private static IManaPool? ManaPoolOf(IGame game) => GameCapture.FindLocalPlayer(game)?.ManaPool;
 

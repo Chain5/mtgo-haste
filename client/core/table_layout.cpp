@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <unordered_map>
 
@@ -22,8 +23,9 @@ using Cards = std::vector<const protocol::CardT*>;
 struct Side {
     Cards creatures;
     Cards others;
-    Cards graveyard;
-    Cards exile;
+    std::array<Cards, 5> piles; // by PileKind
+
+    Cards& pile(PileKind pileKind) { return piles[static_cast<std::size_t>(pileKind)]; }
 };
 
 bool hasWord(const std::string& text, const char* word) {
@@ -40,7 +42,8 @@ public:
         : placements_(placements), attachments_(attachments) {}
 
     // Side by side and centered; when they do not fit, they overlap. A slot is as wide as a tapped card if one is tapped.
-    void placeRow(const Cards& cards, const Rect& area) {
+    // Who attacks or blocks leaves the row and goes up to the combat line.
+    void placeRow(const Cards& cards, const Rect& area, std::optional<float> combatLine = std::nullopt) {
         if (cards.empty()) {
             return;
         }
@@ -53,7 +56,12 @@ public:
 
         float x = area.x + (area.width - step * gapCount) / 2;
         for (const protocol::CardT* card : cards) {
-            place(*card, {x, area.y + area.height / 2, cardWidth, cardHeight});
+            float y = area.y + area.height / 2;
+            if (combatLine && (card->is_attacking || card->is_blocking)) {
+                const float distance = (card->is_tapped ? cardWidth : cardHeight) / 2 + Margin / 2;
+                y = y < *combatLine ? *combatLine - distance : *combatLine + distance;
+            }
+            place(*card, {x, y, cardWidth, cardHeight});
             x += step;
         }
     }
@@ -135,21 +143,39 @@ private:
     const std::unordered_map<std::int32_t, Cards>& attachments_;
 };
 
+// From the attack to the end of the combat. Before the first attacker it shows that this is the moment to attack.
+bool isCombat(const GameState& gameState) {
+    using protocol::Phase;
+    const Phase phase = gameState.game().phase;
+    return phase == Phase::DeclareAttackers
+        || (phase >= Phase::DeclareBlockers && phase <= Phase::EndOfCombat
+            && std::ranges::any_of(gameState.cardsById(), [](const auto& entry) { return entry.second.is_attacking; }));
+}
+
 } // namespace
 
 TableLayout layoutTable(const GameState& gameState, float width, float height, std::optional<Pile> openPile, int firstRow) {
     const float leftWidth = width * 0.14F;
     const float rightWidth = width * 0.2F;
     const float centerWidth = width - leftWidth - rightWidth;
-    const float handHeight = height * 0.22F;
-    const float rowHeight = (height - handHeight) / 4;
-    const float panelHeight = height * 0.18F;
+    const float handHeight = height * 0.21F;
+    const float barHeight = height * 0.042F;
+    const float zoneHeight = isCombat(gameState) ? height * 0.055F : 0; // of the red zone, on each side of the steps
+    const float fieldHeight = (height - handHeight - barHeight) / 2;
+    const float rowHeight = (fieldHeight - zoneHeight) / 2;
+    const float panelHeight = height * 0.24F;
 
     TableLayout layout;
     layout.opponentPanel = inset({0, 0, leftWidth, panelHeight});
     layout.localPanel = inset({0, height - panelHeight, leftWidth, panelHeight});
-    layout.stackArea = inset({width - rightWidth, 0, rightWidth, height * 0.45F});
-    layout.promptArea = inset({width - rightWidth, height * 0.6F, rightWidth, height * 0.4F});
+    layout.opponentField = {leftWidth, 0, centerWidth, fieldHeight};
+    layout.stepBar = {leftWidth, fieldHeight, centerWidth, barHeight};
+    layout.localField = {leftWidth, fieldHeight + barHeight, centerWidth, fieldHeight};
+    if (zoneHeight > 0) {
+        layout.redZone = {leftWidth, fieldHeight - zoneHeight, centerWidth, barHeight + 2 * zoneHeight};
+    }
+    layout.promptArea = inset({width - rightWidth, height * 0.64F, rightWidth, height * 0.36F});
+    layout.handArea = inset({leftWidth, height - handHeight, centerWidth, handHeight});
 
     std::uint8_t localSeat = 1; // in a replay nobody is local: the first player sits at the bottom
     for (const auto& [seat, player] : gameState.playersBySeat()) {
@@ -168,7 +194,6 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
     Side local;
     Cards hand;
     Cards stack;
-    Cards revealed; // MTGO leaves them there for many turns: small and out of the way
     Cards shown; // what the player has to look at now: scry, search, piles
     std::unordered_map<std::int32_t, Cards> attachments;
     for (const auto& [cardId, card] : cardsInOrder) {
@@ -198,11 +223,11 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
             hand.push_back(card);
             break;
         case protocol::Zone::Graveyard:
-            zoneSide.graveyard.push_back(card);
+            zoneSide.pile(PileKind::Graveyard).push_back(card);
             break;
         case protocol::Zone::Exile:
         case protocol::Zone::OpponentExileCanBePlayed:
-            zoneSide.exile.push_back(card);
+            zoneSide.pile(PileKind::Exile).push_back(card);
             break;
         case protocol::Zone::Stack:
         case protocol::Zone::LocalTriggers:
@@ -213,7 +238,17 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
             shown.push_back(card);
             break;
         case protocol::Zone::Revealed:
-            revealed.push_back(card);
+            zoneSide.pile(PileKind::Revealed).push_back(card);
+            break;
+        case protocol::Zone::Command:
+        case protocol::Zone::Commander:
+        case protocol::Zone::Companion:
+        case protocol::Zone::Planar:
+        case protocol::Zone::Effects:
+            zoneSide.pile(PileKind::Command).push_back(card);
+            break;
+        case protocol::Zone::Sideboard:
+            local.pile(PileKind::Sideboard).push_back(card); // MTGO has only ours
             break;
         case protocol::Zone::Aside:
         case protocol::Zone::Pile1:
@@ -222,7 +257,6 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
             shown.push_back(card);
             break;
         default:
-            // ponytail: commanders, emblems, planes and the sideboard are not drawn. Add them with the formats that need them.
             break;
         }
     }
@@ -230,34 +264,42 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
     Placer placer(layout.cards, attachments);
     const auto row = [&](float y) { return inset({leftWidth, y, centerWidth, rowHeight}); };
     placer.placeRow(opponent.others, row(0));
-    placer.placeRow(opponent.creatures, row(rowHeight));
-    placer.placeRow(local.creatures, row(2 * rowHeight));
-    placer.placeRow(local.others, row(3 * rowHeight));
+    placer.placeRow(opponent.creatures, row(rowHeight), layout.stepBar.y);
+    placer.placeRow(local.creatures, row(layout.localField.y + zoneHeight), layout.localField.y);
+    placer.placeRow(local.others, row(layout.localField.y + zoneHeight + rowHeight));
 
     const float graveyardWidth = leftWidth * 0.58F; // the exile is seldom as full
     const float pileHeight = (height - 2 * panelHeight) / 2;
     const Cards* openCards = nullptr;
-    const auto placePile = [&](const Cards& cards, std::uint8_t seat, bool isExile) {
-        const Pile pile{seat, isExile};
-        const Rect area = inset({isExile ? graveyardWidth : 0, panelHeight + (seat == localSeat ? pileHeight : 0),
-                                 isExile ? leftWidth - graveyardWidth : graveyardWidth, pileHeight});
-        constexpr float TitleHeight = 14;
-        layout.piles.push_back({pile, area, cards.size()});
-        if (openPile == pile && !cards.empty()) {
-            openCards = &cards;
-        } else {
-            placer.placePile(cards, {area.x, area.y + TitleHeight, area.width, area.height - TitleHeight});
+    const auto placePiles = [&](Side& side, std::uint8_t seat, const Rect& panel, float fanY) {
+        const PanelLayout panelLayout = layoutPanel(panel);
+        for (std::size_t index = 0; index < side.piles.size(); ++index) {
+            const Cards& cards = side.piles[index];
+            PilePlace place{{seat, static_cast<PileKind>(index)}, {}, {}, cards.size()};
+            if (index < panelLayout.icons.size()) {
+                place.icon = panelLayout.icons[index];
+            }
+            const bool isGraveyard = place.pile.kind == PileKind::Graveyard;
+            if (isGraveyard || place.pile.kind == PileKind::Exile) {
+                place.fan = inset({isGraveyard ? 0 : graveyardWidth, fanY, isGraveyard ? graveyardWidth : leftWidth - graveyardWidth, pileHeight});
+            }
+            layout.piles.push_back(place);
+            if (openPile == place.pile && !cards.empty()) {
+                openCards = &cards;
+            } else if (place.fan.width > 0) {
+                placer.placePile(cards, place.fan);
+            }
         }
     };
-    const std::uint8_t opponentSeat = localSeat == 1 ? 2 : 1;
-    placePile(opponent.graveyard, opponentSeat, false);
-    placePile(opponent.exile, opponentSeat, true);
-    placePile(local.graveyard, localSeat, false);
-    placePile(local.exile, localSeat, true);
+    placePiles(opponent, localSeat == 1 ? 2 : 1, layout.opponentPanel, panelHeight);
+    placePiles(local, localSeat, layout.localPanel, panelHeight + pileHeight);
 
-    placer.placeRow(hand, inset({leftWidth, height - handHeight, centerWidth, handHeight}));
+    placer.placeRow(hand, layout.handArea);
+    // The stack takes its room from the log, and only while there is one.
+    const float stackHeight = stack.empty() ? 0 : height * 0.38F;
+    layout.stackArea = inset({width - rightWidth, 0, rightWidth, std::max(stackHeight, 2 * Margin)});
+    layout.chatArea = inset({width - rightWidth, stackHeight, rightWidth, height * 0.64F - stackHeight});
     placer.placeColumn(stack, layout.stackArea);
-    placer.placeRow(revealed, inset({width - rightWidth, height * 0.45F, rightWidth, height * 0.15F}));
     placer.placeRow(shown, inset({leftWidth, height * 0.3F, centerWidth, height * 0.3F}));
     if (openCards != nullptr) {
         constexpr float TitleHeight = 36;
@@ -267,6 +309,28 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
                              {cardArea.x, cardArea.y + TitleHeight, cardArea.width, cardArea.height - TitleHeight});
     }
     return layout;
+}
+
+PanelLayout layoutPanel(const Rect& panel) {
+    const float countsHeight = panel.height * 0.13F;
+    const float iconsHeight = panel.height * 0.17F;
+    PanelLayout layout;
+    layout.counts = {panel.x, panel.y, panel.width, countsHeight};
+    layout.avatar = {panel.x, panel.y + countsHeight, panel.width, panel.height - countsHeight - iconsHeight};
+    const float iconWidth = panel.width / static_cast<float>(layout.icons.size());
+    for (std::size_t index = 0; index < layout.icons.size(); ++index) {
+        layout.icons[index] = {panel.x + static_cast<float>(index) * iconWidth, panel.y + panel.height - iconsHeight, iconWidth, iconsHeight};
+    }
+    return layout;
+}
+
+std::array<Rect, 12> layoutSteps(const Rect& stepBar) {
+    std::array<Rect, 12> steps;
+    const float stepWidth = stepBar.width / static_cast<float>(steps.size());
+    for (std::size_t index = 0; index < steps.size(); ++index) {
+        steps[index] = {stepBar.x + static_cast<float>(index) * stepWidth, stepBar.y, stepWidth, stepBar.height};
+    }
+    return steps;
 }
 
 std::int32_t cardAt(const TableLayout& tableLayout, float x, float y) {
@@ -309,8 +373,8 @@ Rect layoutDamage(const CardPlacement& placement) {
 }
 
 Rect layoutDamage(const Rect& playerPanel) {
-    return {playerPanel.x + playerPanel.width * 0.5F, playerPanel.y + playerPanel.height * 0.64F, playerPanel.width * 0.46F,
-            playerPanel.height * 0.3F};
+    const Rect avatar = layoutPanel(playerPanel).avatar; // on the life total there is no room
+    return {avatar.x + avatar.width * 0.04F, avatar.y + avatar.height * 0.36F, avatar.width * 0.52F, avatar.height * 0.28F};
 }
 
 int damageArrowAt(const Rect& damageArea, float x, float y) {
@@ -321,12 +385,10 @@ int damageArrowAt(const Rect& damageArea, float x, float y) {
     return share < 1.0F / 3 ? -1 : share > 2.0F / 3 ? 1 : 0;
 }
 
-Rect layoutPreview(const CardPlacement& placement, float ratio, float width, float height) {
-    constexpr float LongSideShare = 0.7F; // of the window's height
-
+Rect layoutPreview(const CardPlacement& placement, float ratio, float width, float height, float longSideShare) {
     constexpr float MaxWidthShare = 0.4F; // so that one side always has room for it
 
-    const float previewWidth = std::min(height * LongSideShare * std::min(ratio, 1.0F), width * MaxWidthShare);
+    const float previewWidth = std::min(height * longSideShare * std::min(ratio, 1.0F), width * MaxWidthShare);
     const float previewHeight = previewWidth / ratio;
     const float halfCard = (placement.isTapped ? placement.height : placement.width) / 2;
     const float rightOfCard = placement.x + halfCard + Margin;

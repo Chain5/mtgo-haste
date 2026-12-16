@@ -64,7 +64,7 @@ int countDifferent(const std::vector<std::int32_t>& targetIds) {
 
 } // namespace
 
-void Interaction::clickCard(const GameState& gameState, std::int32_t cardId) {
+void Interaction::clickCard(const GameState& gameState, std::int32_t cardId, Click click) {
     if (step_ == Step::Targets) {
         clickTarget(cardId);
         return;
@@ -76,13 +76,19 @@ void Interaction::clickCard(const GameState& gameState, std::int32_t cardId) {
     }
 
     cardName_ = card->second.name;
-    if (card->second.actions.size() == 1) {
-        start(cardId, *card->second.actions.front());
+    const auto& actions = card->second.actions;
+    const auto manaAction = std::ranges::find_if(actions, [](const auto& action) { return action->is_mana; });
+    if (click == Click::Mana && manaAction != actions.end()) {
+        start(cardId, **manaAction);
+        return;
+    }
+    if (actions.size() == 1 && click != Click::List) {
+        start(cardId, *actions.front());
         return;
     }
     step_ = Step::Action;
     cardId_ = cardId;
-    for (const auto& action : card->second.actions) {
+    for (const auto& action : actions) {
         menu_.push_back(*action);
     }
 }
@@ -152,6 +158,14 @@ void Interaction::pressDefault(const GameState& gameState) {
     const auto defaultButton = std::ranges::find_if(currentButtons, &Button::isDefault);
     if (defaultButton != currentButtons.end()) {
         press(gameState, static_cast<std::size_t>(defaultButton - currentButtons.begin()));
+    }
+}
+
+void Interaction::pressNamed(const GameState& gameState, std::string_view text) {
+    const std::vector<Button> currentButtons = buttons(gameState);
+    const auto button = std::ranges::find(currentButtons, text, &Button::text);
+    if (button != currentButtons.end()) {
+        press(gameState, static_cast<std::size_t>(button - currentButtons.begin()));
     }
 }
 

@@ -33,6 +33,11 @@ bool GameState::apply(const protocol::Update& update) {
             card->UnPackTo(&(cardsById_[card->id()] = protocol::CardT()));
         }
     }
+    if (update.chat_lines() != nullptr) {
+        for (const protocol::ChatLine* chatLine : *update.chat_lines()) {
+            chatLine->UnPackTo(&chatLines_.emplace_back());
+        }
+    }
     return true;
 }
 

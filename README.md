@@ -49,7 +49,7 @@ Copy `build/dist` to the Windows machine, start MTGO, then run `haste-inject.exe
 Then start the client with the Godot executable for Windows (the standard version, not .NET): `Godot.exe --path client`.
 It connects by itself, before or after the agent starts.
 
-Click a card to use it, then its targets; a click on a target again removes it, or adds one when dividing damage. Space
+Click a card to use it, or drag it from the hand to the battlefield, then click its targets; a click on a target again removes it, or adds one when dividing damage. Space
 presses the highlighted button, Esc or the right button cancels. **The clicks are real moves in MTGO.** What the client
 cannot do yet (ordering, long lists) it leaves to MTGO's own window, and says so.
 
@@ -60,12 +60,18 @@ Combat damage starts divided as MTGO proposes: the arrows on each blocker, or on
 OK comes back when all of it is assigned. Click a graveyard or an exile to see all its cards and use them; the wheel
 scrolls, Esc or a click outside closes.
 
+The client opens in full screen; F11 leaves it. The keys are MTGO's: F1 lists them. The right button opens the actions of a
+card, or on the table MTGO's menu (undo, concede, yields). In the bar between the two battlefields, a click on a step turns
+its stop on or off, above for the opponent's turn and below for yours; the right button passes until there. Enter writes in
+the chat. Not there yet: the dungeon information, and the stops of a game with more than two players.
+
 Keep the mouse on a card to see it big. The agent lets MTGO draw each card once, into
 `%LOCALAPPDATA%\Haste\cards`: the player's deck when the game starts, the others when they are first seen; until then the
 client draws it as text. The folder is emptied when MTGO is updated. The
-images are Wizards' art: never commit or distribute them.
+images are Wizards' art: never commit or distribute them. The mana symbols are there too, in
+`symbols`.
 
 Every game you play and every replay opened after that is written to `%LOCALAPPDATA%\Haste\recordings`: the `.frames`
 file is what the client received, to replay it; the `.jsonl` file has more detail, to study MTGO. It also has every
 command the client sent, and why one was refused.
-Cards the player cannot see are recorded without their name. Both files contain the names of the players.
+Cards the player cannot see are recorded without their name. Both files contain the names of the players. The `.frames` file also has the log of the game and the chat.

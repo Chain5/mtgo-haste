@@ -35,6 +35,7 @@ internal static class CommandRunner
                 ?? (cardAction is null ? null : ChooseModes(cardAction, command.Modes ?? []) ?? ChooseTargets(cardAction, command.Targets ?? []));
             if (refusal is null)
             {
+                gameAction.SelectedModifiers = ModifiersOf(gameAction, command);
                 game.ExecuteAction(gameAction);
                 return null;
             }
@@ -48,6 +49,16 @@ internal static class CommandRunner
             return "MTGO refused it";
         }
     }
+
+    // MTGO lets only the OK of a prompt pass more than once.
+    private static ActionModifiers ModifiersOf(IGameAction gameAction, CommandT command) =>
+        (command.HoldsPriority ? ActionModifiers.RetainPriority : ActionModifiers.None)
+        | (GameActions.IsOk(gameAction) ? command.Pass : PassMode.Once) switch
+        {
+            PassMode.UntilResponse => ActionModifiers.YieldUntilEvent,
+            PassMode.ThisTurn => ActionModifiers.YieldThroughThisTurn,
+            _ => ActionModifiers.None,
+        };
 
     private static string? AssignDamage(IGame game, ICombatDamageAssignmentAction assignment, List<TargetChoiceT> targetChoices)
     {

@@ -123,6 +123,12 @@ void CardView::moveTo(const CardPlacement& placement) {
     set_process(true);
 }
 
+void CardView::dragTo(const CardPlacement& placement) {
+    moveTo(placement);
+    pose_.center = targetPose_.center;
+    applyPose();
+}
+
 void CardView::startFrom(const CardView& previousView) {
     pose_ = previousView.pose_;
     hasPose_ = previousView.hasPose_;

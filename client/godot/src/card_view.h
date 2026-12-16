@@ -31,6 +31,8 @@ public:
     // Under the mouse: a little bigger, and above the others.
     void setHovered(bool isHovered);
     void moveTo(const CardPlacement& placement);
+    // Held by the mouse: it does not glide.
+    void dragTo(const CardPlacement& placement);
     // For a card that has just changed zone: it starts where the old one was.
     void startFrom(const CardView& previousView);
 

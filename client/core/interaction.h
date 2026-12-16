@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/game_state.h"
@@ -28,15 +29,20 @@ public:
         bool operator==(const Damage&) const = default;
     };
 
+    // What a click on a card is for: its only action, the list of them even if it is one, or its mana at once.
+    enum class Click { Use, List, Mana };
+
     // A command whose answer does not come is forgotten after this, and the player can click again.
     static constexpr double AnswerTimeoutSeconds = 2;
 
-    void clickCard(const GameState& gameState, std::int32_t cardId);
+    void clickCard(const GameState& gameState, std::int32_t cardId, Click click = Click::Use);
     void clickPlayer(std::int32_t targetId);
     // One more or one less on this target, if its arrow does something.
     void changeDamage(std::int32_t targetId, int change);
     void press(const GameState& gameState, std::size_t buttonIndex);
     void pressDefault(const GameState& gameState);
+    // The button with this text, if there is one: "Yes", "No".
+    void pressNamed(const GameState& gameState, std::string_view text);
     void cancel();
 
     // The prompt or a card changed: what was being chosen may not be possible any more, and a command was answered.

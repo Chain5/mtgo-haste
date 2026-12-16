@@ -173,6 +173,7 @@ void laysOutTheTable() {
     add(4, protocol::Zone::Hand, 2, "Instant");
     add(5, protocol::Zone::Library, 2, "Land");
     add(6, protocol::Zone::Revealed, 2, "Creature");
+    add(7, protocol::Zone::Battlefield, 2, "Creature");
     for (std::int32_t land = 100; land < 160; ++land) {
         add(land, protocol::Zone::Battlefield, 2, "Land").is_tapped = true;
     }
@@ -181,20 +182,38 @@ void laysOutTheTable() {
     constexpr float Height = 900;
     const haste::TableLayout layout = haste::layoutTable(stateOf(update), Width, Height);
 
-    CHECK(layout.cards.size() == update.cards.size());
+    CHECK(layout.cards.size() == update.cards.size() - 1); // a revealed card is behind its icon
     for (const haste::CardPlacement& placement : layout.cards) {
         const float halfWidth = (placement.isTapped ? placement.height : placement.width) / 2;
         const float halfHeight = (placement.isTapped ? placement.width : placement.height) / 2;
         CHECK(placement.x - halfWidth >= 0 && placement.x + halfWidth <= Width);
         CHECK(placement.y - halfHeight >= 0 && placement.y + halfHeight <= Height);
-        CHECK(placement.cardId == 6 || placement.x + halfWidth <= layout.stackArea.x); // sixty lands do not cover the stack
+        CHECK(placement.x + halfWidth <= layout.stackArea.x); // sixty lands do not cover the stack
     }
-    CHECK(placementOf(layout, 6).x > layout.stackArea.x); // a revealed card does not cover the game
+    CHECK(std::ranges::find(layout.piles, haste::Pile{2, haste::PileKind::Revealed}, &haste::PilePlace::pile)->cardCount == 1);
     CHECK(placementOf(layout, 1).y < placementOf(layout, 2).y); // the opponent is above
     CHECK(placementOf(layout, 2).y < placementOf(layout, 100).y); // creatures are in front of lands
     CHECK(placementOf(layout, 100).y < placementOf(layout, 4).y); // the hand is at the bottom
     CHECK(&placementOf(layout, 3) < &placementOf(layout, 2)); // the aura is drawn behind its creature
     CHECK(placementOf(layout, 3).x == placementOf(layout, 2).x);
+
+    // The steps are between the two battlefields, and every card is on its own side.
+    const auto bottomOf = [&](const haste::TableLayout& table, std::int32_t cardId) {
+        return placementOf(table, cardId).y + placementOf(table, cardId).height / 2;
+    };
+    CHECK(bottomOf(layout, 1) <= layout.stepBar.y && bottomOf(layout, 2) >= layout.localField.y && layout.redZone.height == 0);
+    CHECK(haste::layoutSteps(layout.stepBar).back().x < layout.stackArea.x);
+
+    // In combat the attacker enters the red zone, the others stay out of it.
+    update.game = std::make_unique<protocol::GameInfoT>();
+    update.game->phase = protocol::Phase::CombatDamage;
+    CHECK(haste::layoutTable(stateOf(update), Width, Height).redZone.height == 0); // nobody attacks
+    update.cards[1]->is_attacking = true;
+    const haste::TableLayout combat = haste::layoutTable(stateOf(update), Width, Height);
+    const auto topOf = [&](std::int32_t cardId) { return placementOf(combat, cardId).y - placementOf(combat, cardId).height / 2; };
+    const float zoneBottom = combat.redZone.y + combat.redZone.height;
+    CHECK(topOf(2) < zoneBottom && topOf(2) >= combat.localField.y && topOf(7) >= zoneBottom);
+    CHECK(bottomOf(combat, 1) <= combat.redZone.y);
 }
 
 void opensAPile() {
@@ -205,7 +224,7 @@ void opensAPile() {
         update.cards.back()->zone_seat = 2;
     }
     const haste::GameState gameState = stateOf(update);
-    const haste::Pile graveyard{2, false};
+    const haste::Pile graveyard{2};
     for (const float width : {900.0F, 1600.0F}) {
         const haste::TableLayout top = haste::layoutTable(gameState, width, 900, graveyard, -1);
         const haste::TableLayout bottom = haste::layoutTable(gameState, width, 900, graveyard, 1000);
@@ -218,11 +237,11 @@ void opensAPile() {
             CHECK(haste::contains(area, placement.x + placement.width / 2, placement.y + placement.height / 2));
         }
     }
-    CHECK(!haste::layoutTable(gameState, 1600, 900, haste::Pile{2, true}).openPile); // an empty one
+    CHECK(!haste::layoutTable(gameState, 1600, 900, haste::Pile{2, haste::PileKind::Exile}).openPile); // an empty one
 
     const haste::TableLayout closed = haste::layoutTable(gameState, 1600, 900);
     CHECK(closed.cards.size() > 4 && closed.cards.size() < 60 && closed.cards.back().cardId == 60); // the newest ones
-    const haste::Rect& pileArea = std::ranges::find(closed.piles, graveyard, &haste::PilePlace::pile)->area;
+    const haste::Rect& pileArea = std::ranges::find(closed.piles, graveyard, &haste::PilePlace::pile)->fan;
     for (const haste::CardPlacement& placement : closed.cards) {
         CHECK(haste::contains(pileArea, placement.x, placement.y - placement.height / 2));
         CHECK(placement.y + placement.height / 2 <= pileArea.y + pileArea.height + 0.1F);
@@ -271,6 +290,30 @@ void answersThePrompt() {
     interaction.advance(haste::Interaction::AnswerTimeoutSeconds); // no answer ever came
     interaction.pressDefault(gameState);
     CHECK(interaction.takeCommand());
+}
+
+void choosesWhatAClickIsFor() {
+    protocol::ActionT action;
+    action.id = 4;
+    const haste::GameState gameState = stateOf(tableWithAction(action));
+    haste::Interaction interaction;
+    interaction.clickCard(gameState, 20, haste::Interaction::Click::List);
+    CHECK(!interaction.takeCommand() && interaction.buttons(gameState).size() == 2); // the action and Cancel
+    interaction.cancel();
+
+    protocol::UpdateT update = tableWithAction(action);
+    auto mana = std::make_unique<protocol::ActionT>();
+    mana->id = 1;
+    mana->is_mana = true;
+    update.cards.back()->actions.push_back(std::move(mana));
+    update.game->prompt->options.back()->name = "Yes";
+    interaction.clickCard(stateOf(update), 20, haste::Interaction::Click::Mana);
+    CHECK(interaction.takeCommand()->action_id == 1);
+    interaction.onTableChanged(stateOf(update));
+    interaction.pressNamed(stateOf(update), "No");
+    CHECK(!interaction.takeCommand());
+    interaction.pressNamed(stateOf(update), "Yes");
+    CHECK(interaction.takeCommand()->card_id == 0);
 }
 
 void choosesTargets() {
@@ -514,6 +557,12 @@ void replaysAtThePaceOfTheGame() {
 void cleansThePromptText() {
     CHECK(haste::toPlainText("Scry 2. @i(Click a card.)@i") == "Scry 2. (Click a card.)");
     CHECK(haste::toPlainText("Pay {6G} for me@home") == "Pay {6G} for me@home");
+    CHECK((haste::splitText("{2G}: Draw\n1") == std::vector<haste::TextPiece>{{"2", '2'}, {"G", 'G'}, {": "}, {"Draw"}, {"\n"}, {"1"}}));
+    CHECK((haste::splitText("{#rg-} {x") == std::vector<haste::TextPiece>{{"#rg-", 0x2372672D}, {" "}, {"{x"}})); // a lone { is text
+    using Kind = haste::LogPiece::Kind;
+    CHECK((haste::splitLog("@PAlice casts @[Shock@:1234,56:@] targeting @PBob. @i(x)@i")
+           == std::vector<haste::LogPiece>{{"Alice", Kind::Player}, {" casts "}, {"Shock", Kind::Card}, {" targeting "}, {"Bob.", Kind::Player}, {" (x)"}}));
+    CHECK((haste::splitLog("me@home @[broken") == std::vector<haste::LogPiece>{{"me@home @[broken"}}));
 }
 
 // A recording made by the agent: every update must follow the one before.
@@ -597,6 +646,7 @@ int main(int argumentCount, char** arguments) {
         rejectsCorruptFrames();
         laysOutTheTable();
         answersThePrompt();
+        choosesWhatAClickIsFor();
         choosesTargets();
         dividesDamage();
         dividesCombatDamage();

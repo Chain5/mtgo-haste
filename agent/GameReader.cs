@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Google.FlatBuffers;
 using Haste.Protocol;
 using WotC.MtGO.Client.Model;
+using WotC.MtGO.Client.Model.Chat;
 using WotC.MtGO.Client.Model.Play;
 using ProtocolAction = Haste.Protocol.ActionT;
 
@@ -14,13 +15,16 @@ namespace Haste.Agent;
 /// Turns one game into protocol updates: the first is a snapshot, the next ones hold only what changed. It never changes
 /// the game, and it never names a card the local player cannot see.
 /// </summary>
-public sealed class GameReader(IGame _game)
+public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops = null)
 {
     private readonly FlatBufferBuilder _builder = new(1024);
     private GameInfoT _gameInfo = new();
     private byte[] _gameInfoBytes = [];
     private Dictionary<int, (PlayerT Player, byte[] Bytes)> _players = [];
     private Dictionary<int, (CardT Card, byte[] Bytes)> _cards = [];
+    private readonly List<ChatLineT> _chatLines = [];
+    private int _readLogCount;
+    private int _readChatCount;
     private ulong _sequence;
     private bool _canSpellsCostLess; // because of something on the battlefield
 
@@ -38,6 +42,7 @@ public sealed class GameReader(IGame _game)
         Game = _gameInfo,
         Players = _players.Values.Select(entry => entry.Player).ToList(),
         Cards = _cards.Values.Select(entry => entry.Card).ToList(),
+        ChatLines = _chatLines,
     };
 
     /// <summary>Null when nothing changed.</summary>
@@ -67,9 +72,11 @@ public sealed class GameReader(IGame _game)
                 .Select(entry => entry.Value.Player).ToList(),
             Cards = cards.Where(entry => HasChanged(_cards, entry.Key, entry.Value.Bytes)).Select(entry => entry.Value.Card).ToList(),
             RemovedCardIds = _cards.Keys.Where(cardId => !cards.ContainsKey(cardId)).ToList(),
+            ChatLines = [.. ReadNewLines(_game.LogChannel, ref _readLogCount, isChat: false), .. ReadNewLines(_game.ChatChannel, ref _readChatCount, isChat: true)],
         };
         (_gameInfo, _gameInfoBytes, _players, _cards) = (gameInfo, gameInfoBytes, players, cards);
-        if (update.Game is null && update.Players.Count == 0 && update.Cards.Count == 0 && update.RemovedCardIds.Count == 0)
+        _chatLines.AddRange(update.ChatLines);
+        if (update is { Game: null, Players.Count: 0, Cards.Count: 0, RemovedCardIds.Count: 0, ChatLines.Count: 0 })
             return null;
 
         update.IsSnapshot = _sequence == 0;
@@ -79,17 +86,27 @@ public sealed class GameReader(IGame _game)
         return update;
     }
 
-    private static bool HasChanged<T>(Dictionary<int, (T, byte[] Bytes)> known, int key, byte[] bytes) =>
-        !known.TryGetValue(key, out (T, byte[] Bytes) last) || !last.Bytes.SequenceEqual(bytes);
-
-    private static byte Seat(IGamePlayer? player) => (byte)(player?.SeatNumber ?? 0);
-
     // By name and not by number: an MTGO update that inserts a value would silently shift all the others.
-    private static TProtocol ToProtocol<TProtocol>(Enum mtgoValue)
+    internal static TProtocol ToProtocol<TProtocol>(Enum mtgoValue)
         where TProtocol : struct =>
         Enum.TryParse(mtgoValue.ToString(), out TProtocol protocolValue) && Enum.IsDefined(typeof(TProtocol), protocolValue)
             ? protocolValue
             : default;
+
+    private static List<ChatLineT> ReadNewLines(IChatChannel? chatChannel, ref int readCount, bool isChat)
+    {
+        List<IChatMessage> chatMessages = chatChannel?.Messages?.ToList() ?? [];
+        var chatLines = chatMessages.Skip(readCount)
+            .Select(chatMessage => new ChatLineT { IsChat = isChat, Sender = chatMessage.FromUser?.Name, Text = chatMessage.Message })
+            .ToList();
+        readCount = chatMessages.Count;
+        return chatLines;
+    }
+
+    private static bool HasChanged<T>(Dictionary<int, (T, byte[] Bytes)> known, int key, byte[] bytes) =>
+        !known.TryGetValue(key, out (T, byte[] Bytes) last) || !last.Bytes.SequenceEqual(bytes);
+
+    private static byte Seat(IGamePlayer? player) => (byte)(player?.SeatNumber ?? 0);
 
     // PlusOnePlusZero is +1/+0.
     private static string NameOf(WotC.MtGO.Client.Model.Play.Counter counter)
@@ -129,6 +146,8 @@ public sealed class GameReader(IGame _game)
             IsMulligan = gamePrompt.IsMulligan,
             Options = GameActions.OfPrompt(_game).Select(ReadAction).ToList(),
         },
+        Menu = GameMenu.Read(_game),
+        Stops = GameMenu.ReadStops(_game, _stops),
     };
 
     private static PlayerT ReadPlayer(IGamePlayer gamePlayer) => new()
@@ -147,6 +166,7 @@ public sealed class GameReader(IGame _game)
         Mana = GameCapture.ReadManaPool(gamePlayer.ManaPool)
             .Select(manaPoolItem => new ManaT { Color = ToProtocol<Color>(manaPoolItem.Color), Amount = manaPoolItem.Amount })
             .ToList(),
+        AvatarId = gamePlayer.User?.CurrentAvatar?.CardDefinition?.Id ?? 0,
     };
 
     private CardT ReadCard(IGameCard gameCard)

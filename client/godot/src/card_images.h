@@ -16,6 +16,7 @@ public:
     static constexpr std::int32_t CardBackId = 0;
 
     void setFolder(const godot::String& folder) { folder_ = folder; }
+    const godot::String& folder() const { return folder_; }
 
     // Null until it is loaded; asking is what makes it load.
     godot::Ref<godot::Texture2D> find(std::int32_t catalogId);

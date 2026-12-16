@@ -27,11 +27,14 @@ internal static class CardImages
     // Change it when the same card would be drawn differently: the images already there are thrown away.
     private const string DrawingVersion = "1";
     private const int CardBackId = 0;
+    private const int NoAvatarId = 0;
+    private const string NoAvatarUri = "pack://application:,,,/SharedResources;component/Icons/Icon_Default_Avatar.png";
     private const double Scale = 2; // of MTGO's drawing: a card with its border becomes 576 x 790
     private static readonly TimeSpan ArtTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan ArtPollInterval = TimeSpan.FromMilliseconds(50);
     private static readonly string Folder = Path.Combine(AgentLog.Folder, "cards");
     private static readonly HashSet<int> Requested = [];
+    private static readonly HashSet<int> RequestedAvatars = [];
     private static readonly Queue<int> Waiting = new();
     private static bool _isDrawing;
 
@@ -41,6 +44,7 @@ internal static class CardImages
         if (Requested.Count == 0)
         {
             PrepareFolder();
+            _ = DrawSymbolsAsync();
             Requested.Add(CardBackId);
             if (!File.Exists(PathOf(CardBackId)))
             {
@@ -55,6 +59,75 @@ internal static class CardImages
         if (!_isDrawing && Waiting.Count > 0)
         {
             _ = DrawWaitingAsync();
+        }
+    }
+
+    /// <summary>The picture of a player, in the folder "avatars". 0 is the one of who has none.</summary>
+    public static void RequestAvatar(IAvatar? avatar)
+    {
+        int avatarId = avatar?.CardDefinition?.Id ?? NoAvatarId;
+        if (!RequestedAvatars.Add(avatarId))
+            return;
+
+        Request(CardBackId); // Before the folder is ready, what is put in it may be thrown away.
+        string path = Path.Combine(Directory.CreateDirectory(Path.Combine(Folder, "avatars")).FullName, $"{avatarId}.png");
+        if (!File.Exists(path))
+        {
+            _ = SaveAvatarAsync(avatarId == NoAvatarId ? null : avatar, path);
+        }
+        if (avatarId != NoAvatarId)
+        {
+            RequestAvatar(null); // what the client shows until the real one is there
+        }
+    }
+
+    // Under another name until it is complete: the client may look at any moment.
+    public static void Save(BitmapSource bitmapSource, string path)
+    {
+        string unfinishedPath = path + ".tmp";
+        using (FileStream fileStream = File.Create(unfinishedPath))
+        {
+            PngBitmapEncoder pngBitmapEncoder = new();
+            pngBitmapEncoder.Frames.Add(BitmapFrame.Create(bitmapSource));
+            pngBitmapEncoder.Save(fileStream);
+        }
+        File.Delete(path);
+        File.Move(unfinishedPath, path);
+    }
+
+    private static async Task SaveAvatarAsync(IAvatar? avatar, string path)
+    {
+        try
+        {
+            ImageSource? imageSource = avatar is null ? new BitmapImage(new Uri(NoAvatarUri)) : avatar.AvatarImage ?? avatar.MiniAvatarImage;
+            if (imageSource is not BitmapSource avatarImage)
+                throw new FileNotFoundException("MTGO has no picture for it");
+
+            // MTGO takes it from its site: until it is there, the picture is an empty point.
+            var downloadClock = Stopwatch.StartNew();
+            while (avatarImage.IsDownloading && downloadClock.Elapsed < ArtTimeout)
+            {
+                await Task.Delay(ArtPollInterval);
+            }
+            if (avatarImage.IsDownloading || avatarImage.PixelWidth <= 1)
+                throw new TimeoutException("MTGO did not download its picture");
+            Save(avatarImage, path);
+        }
+        catch (Exception exception)
+        {
+            AgentLog.Write($"No avatar {Path.GetFileName(path)}: {exception}");
+        }
+    }
+
+    private static async Task DrawSymbolsAsync()
+    {
+        try
+        {
+            await SymbolImages.DrawMissingAsync(Folder);
+        }
+        catch (Exception exception)
+        {
+            AgentLog.Write($"No mana symbols: {exception}");
         }
     }
 
@@ -192,24 +265,10 @@ internal static class CardImages
         if (File.Exists(versionPath) && File.ReadAllText(versionPath) == version)
             return;
 
-        foreach (string path in Directory.GetFiles(Folder, "*.png"))
+        foreach (string path in Directory.GetFiles(Folder, "*.png", SearchOption.AllDirectories))
         {
             File.Delete(path);
         }
         File.WriteAllText(versionPath, version);
-    }
-
-    // Under another name until it is complete: the client may look at any moment.
-    private static void Save(BitmapSource bitmapSource, string path)
-    {
-        string unfinishedPath = path + ".tmp";
-        using (FileStream fileStream = File.Create(unfinishedPath))
-        {
-            PngBitmapEncoder pngBitmapEncoder = new();
-            pngBitmapEncoder.Frames.Add(BitmapFrame.Create(bitmapSource));
-            pngBitmapEncoder.Save(fileStream);
-        }
-        File.Delete(path);
-        File.Move(unfinishedPath, path);
     }
 }
