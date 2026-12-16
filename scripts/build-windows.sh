@@ -12,6 +12,15 @@ else
   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:$PWD" -w "$PWD" mtgo-haste-mingw bash -c "$build"
 fi
 
+# The bootstrap against a fake CLR. Needs Wine; the prefix is ours, never ~/.wine.
+if command -v wine > /dev/null; then
+  WINEPREFIX="$PWD/build/wine" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=n;mshtml=" DISPLAY= \
+    wine build/windows-release/tests/bootstrap/bootstrap_test.exe \
+    build/windows-release/bootstrap/Haste.Bootstrap.dll
+else
+  echo "Wine not found: bootstrap test SKIPPED" >&2
+fi
+
 dotnet build agent/Haste.Agent.csproj -c Release
 
 rm -rf build/dist

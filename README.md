@@ -24,8 +24,8 @@ Our process:                             client (C++ core + Godot extension)
 ## Build (Linux)
 
 Needs cmake, ninja, g++ and the .NET 10 SDK. For the Windows build, also mingw-w64
-(`sudo apt install g++-mingw-w64-x86-64`) or Docker. The first build compiles godot-cpp and takes a few minutes;
-`-DHASTE_BUILD_GODOT=OFF` skips it.
+(`sudo apt install g++-mingw-w64-x86-64`) or Docker; with Wine installed, that build also tests the bootstrap.
+The first build compiles godot-cpp and takes a few minutes; `-DHASTE_BUILD_GODOT=OFF` skips it.
 
 ```bash
 cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --preset linux-debug

@@ -4,10 +4,9 @@
 
 #include <filesystem>
 
-namespace {
-
 // mingw-w64 ships no metahost.h. These are the CLR hosting interfaces cut after the last method used here: the order
 // of the methods is the binary contract, so a placeholder stands for each one that is skipped.
+// Keep them out of the anonymous namespace: GCC would conclude that nothing implements them and delete the calls.
 struct ICLRMetaHost : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE GetRuntime(LPCWSTR version, REFIID interfaceId, void** runtime) = 0;
 };
@@ -34,6 +33,8 @@ struct ICLRRuntimeHost : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE ExecuteInDefaultAppDomain(
         LPCWSTR assemblyPath, LPCWSTR typeName, LPCWSTR methodName, LPCWSTR argument, DWORD* result) = 0;
 };
+
+namespace {
 
 constexpr GUID ClsidMetaHost{0x9280188d, 0x0e8e, 0x4867, {0xb3, 0x0c, 0x7f, 0xa8, 0x38, 0x84, 0xe8, 0xde}};
 constexpr GUID IidMetaHost{0xd332db9e, 0xb9b3, 0x4125, {0x82, 0x07, 0xa1, 0x48, 0x84, 0xf5, 0x32, 0x16}};
