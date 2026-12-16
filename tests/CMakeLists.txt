@@ -11,7 +11,12 @@ set_tests_properties(write_csharp_fixture PROPERTIES FIXTURES_SETUP csharp_frame
 set_tests_properties(read_csharp_fixture PROPERTIES FIXTURES_REQUIRED csharp_frames)
 
 if(EXISTS ${PROJECT_SOURCE_DIR}/external/mtgo)
-  add_test(NAME agent COMMAND dotnet run --project ${CMAKE_CURRENT_SOURCE_DIR}/agent)
+  # The other way round: C++ writes a command, the agent's code reads it.
+  set(command_fixture ${CMAKE_CURRENT_BINARY_DIR}/from-cpp.frame)
+  add_test(NAME write_cpp_command COMMAND haste_core_tests --write-command ${command_fixture})
+  add_test(NAME agent COMMAND dotnet run --project ${CMAKE_CURRENT_SOURCE_DIR}/agent -- ${command_fixture})
+  set_tests_properties(write_cpp_command PROPERTIES FIXTURES_SETUP cpp_command)
+  set_tests_properties(agent PROPERTIES FIXTURES_REQUIRED cpp_command)
   # The agent's log goes here instead of the developer's home.
   set_tests_properties(agent PROPERTIES ENVIRONMENT XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR})
 else()

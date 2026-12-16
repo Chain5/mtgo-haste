@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using Haste.Agent;
@@ -77,7 +78,168 @@ Check(update.Game is null && update.Players.Count == 0, "what did not change is 
 Check(update.Cards.Single().IsTapped && update.RemovedCardIds.Single() == 2, "only the changed card and the removed one are sent");
 Check(gameReader.LastSnapshot() is { Sequence: 2, Cards.Count: 4 }, "a new client gets the whole game, up to the last update");
 
+Check(gameReader.TableSequence == 2, "a card that changed makes older answers stale");
+FakeObject.Of(opponent)["Life"] = 16;
+Check(gameReader.ReadUpdate()!.Sequence == 3 && gameReader.TableSequence == 2, "a life total or a clock does not");
+
+// Commands. MTGO's ExecuteAction is replaced by one that writes down what it was asked to send.
+List<string> sent = [];
+FakeObject.Of(game).Methods["ExecuteAction"] = arguments =>
+{
+    sent.Add(arguments[0] is ICardAction cardAction ? DescribeCardAction(cardAction) : ((IGameAction)arguments[0]!).Name);
+    return null;
+};
+
+IGameCard bear = FakeCard(7, "Bear", opponent, CardZone.Battlefield);
+IGameCard wolf = FakeCard(9, "Wolf", opponent, CardZone.Battlefield);
+IGameCard spell = FakeCard(20, "Spell", localPlayer, CardZone.Hand);
+cards.AddRange([bear, wolf, spell]);
+
+GiveAction(spell, FakeCardAction("Cast", FakeTargetSet(1, 1, [bear])));
+Check(Run(new() { CardId = 20, Targets = [Targets(0, 7)] }) is null && sent.Last() == "Cast [7]", "a spell is cast on its target");
+Check(Run(new() { CardId = 20, Targets = [Targets(0, 9)] }) is not null, "a target that is not legal is refused");
+Check(Run(new() { CardId = 20 }) is not null, "a missing target is refused");
+Check(Run(new() { CardId = 20, ActionId = 1 }) is not null, "an action that is gone is refused");
+Check(Run(new() { CardId = 99 }) is not null, "a card that is gone is refused");
+Check(sent.Count == 1, "what is refused is never sent");
+
+ITargetSet twoTargets = FakeTargetSet(2, 2, [bear, wolf]);
+GiveAction(spell, FakeCardAction("Cast", twoTargets));
+Check(Run(new() { CardId = 20, Targets = [Targets(0, 7, 1234)] }) is not null, "one illegal target refuses all");
+Check(!twoTargets.CurrentTargets.Any(), "and leaves nothing chosen behind");
+
+ITargetSet fiveDamage = FakeTargetSet(1, 5, [bear, wolf], ("IsDistributedAmongTargets", true), ("TotalToAssign", 3));
+GiveAction(spell, FakeCardAction("Cast", fiveDamage));
+Check(Run(new() { CardId = 20, Targets = [Targets(0, 7, 9, 7)] }) is null && sent.Last() == "Cast [7x2,9x1]", "damage is divided");
+Check(Run(new() { CardId = 20, Targets = [Targets(0, 7, 9)] }) is not null, "all of it must be assigned");
+Check(Run(new() { CardId = 20, Targets = [Targets(0, 7, 9, 7, 7)] }) is not null, "and no more than that");
+FakeObject.Of(fiveDamage)["StartDamageAmountsAtOne"] = true;
+Check(Run(new() { CardId = 20, Targets = [Targets(0, 7, 9)] }) is null, "with X the player decides the total");
+
+// Cast into the Fire: damage to creatures (mode 0) or exile an artifact (mode 1).
+ICardAction modalAction = FakeCardAction(
+    "Cast", FakeTargetSet(0, 2, [bear, wolf], ("RelatedPropertyKey", 100u)), FakeTargetSet(1, 1, [morph], ("RelatedPropertyKey", 101u)));
+foreach ((string name, object value) in new (string, object)[]
+{
+    ("ModeOptions", new[] { "Damage", "Exile" }), ("ModeIDs", new[] { 100u, 101u }), ("ModeChoiceMapping", "01"),
+    ("ModeMinChoices", 1u), ("ModeMaxChoices", 1u),
+})
+{
+    FakeObject.Of(modalAction)[name] = value;
+}
+List<ITargetSet> allTargetSets = modalAction.Targets.ToList();
+FakeObject.Of(modalAction).Methods["ResetModalInformation"] = _ =>
+{
+    FakeObject.Of(modalAction)["ModeChoiceMapping"] = "01";
+    modalAction.Targets.Clear();
+    allTargetSets.ForEach(modalAction.Targets.Add);
+    return null;
+};
+GiveAction(spell, modalAction);
+ActionT sentAction = gameReader.ReadUpdate()!.Cards.Single(card => card.Id == 20).Actions.Single();
+Check(sentAction.Modes.Count == 2 && sentAction.TargetSets.Select(targetSet => (int)targetSet.Mode).SequenceEqual([0, 1]), "every target set names its mode");
+Check(Run(new() { CardId = 20, Modes = [1], Targets = [Targets(1, 4)] }) is null && sent.Last() == "Cast mode 1 [4]", "only the chosen mode is sent");
+Check(Run(new() { CardId = 20, Modes = [0, 1], Targets = [Targets(1, 4)] }) is not null, "no more modes than allowed");
+Check(modalAction.Targets.Count == 2, "a refusal leaves the modes as they were");
+
+// The prompt: OK, then the mana in the pool.
+IGameAction okAction = Fake<IGameAction>(("Name", "OK"), ("ActionType", ActionType.ChooseOption), ("IsDefault", true));
+IGamePrompt prompt = Fake<IGamePrompt>(
+    ("Text", "Pay {U}"), ("Options", new Dictionary<ActionType, IList<IGameAction>> { [ActionType.ChooseOption] = [okAction] }));
+FakeObject.Of(game)["Prompt"] = prompt;
+IManaPoolAction manaPoolAction = Fake<IManaPoolAction>(
+    ("Name", "Pay"), ("ActionType", ActionType.PayMana), ("ManaPoolColors", MagicColors.Blue | MagicColors.Red));
+FakeObject.Of(manaPool)["ManaAction"] = manaPoolAction;
+
+PromptT sentPrompt = gameReader.ReadUpdate()!.Game.Prompt;
+Check(sentPrompt.Options.Count == 2 && sentPrompt.Options[1].Choices.SequenceEqual(["Use Blue mana"]), "only mana that is there can be used");
+Check(Run(new() { ActionId = 0 }) is null && sent.Last() == "OK", "an option of the prompt is sent");
+Check(Run(new() { ActionId = 1, Choice = 0 }) is null && manaPoolAction.SelectedItem == MagicColors.Blue, "the mana is chosen");
+Check(Run(new() { ActionId = 1, Choice = 1 }) is not null, "a choice that does not exist is refused");
+
+FakeObject.Of(manaPool).GetItem = _ => [];
+Check(gameReader.ReadUpdate()!.Game.Prompt.Options.Count == 1, "with an empty pool there is nothing to pay with");
+
+FakeObject.Of(game)["IsReplay"] = true;
+Check(Run(new() { ActionId = 0 }) is not null, "nothing is ever sent from a replay");
+
+// Commands come from outside: only a whole, valid one is accepted.
+byte[] commandFrame = File.ReadAllBytes(args[0]); // written by tests/core/core_tests.cpp
+CommandT? readCommand = CommandReader.Read(new MemoryStream(commandFrame));
+Check(readCommand is { Sequence: 5, CardId: 20 } && readCommand.Targets.Single().TargetIds.SequenceEqual([7, 7, 9]), "a command is read back");
+Check(CommandReader.Read(new MemoryStream(commandFrame, 0, commandFrame.Length - 1)) is null, "a client that left half way sent nothing");
+Check(IsRejected([255, 255, 255, 255]), "an enormous frame is rejected before it is read");
+Check(IsRejected([8, 0, 0, 0, 255, 255, 255, 127, 1, 2, 3, 4]), "garbage is rejected");
+Check(IsRejected(ProtocolWriter.ToFrame(new HelloT())), "a message that is not a command is rejected");
+
 Console.WriteLine("OK");
+
+string? Run(CommandT command) => CommandRunner.Run(game, command);
+
+static bool IsRejected(byte[] frame)
+{
+    try
+    {
+        CommandReader.Read(new MemoryStream(frame));
+        return false;
+    }
+    catch (InvalidDataException)
+    {
+        return true;
+    }
+}
+
+static TargetChoiceT Targets(int targetSet, params int[] targetIds) => new() { TargetSet = targetSet, TargetIds = [.. targetIds] };
+
+static void GiveAction(IGameCard card, ICardAction cardAction)
+{
+    object list = DispatchProxy.Create(typeof(IGameCard).GetProperty("Actions")!.PropertyType, typeof(FakeObject));
+    FakeObject.Of(list).Items = new List<ICardAction> { cardAction };
+    FakeObject.Of(card)["Actions"] = list;
+}
+
+static ICardAction FakeCardAction(string name, params ITargetSet[] targetSets) => Fake<ICardAction>(
+    ("Name", name), ("ActionType", ActionType.CardAction), ("Targets", targetSets.ToList()));
+
+// Like MTGO's: a chosen target is not legal any more, and the distribution starts at one.
+static ITargetSet FakeTargetSet(int minimum, int maximum, List<IGameCard> legalTargets, params (string Name, object Value)[] values)
+{
+    List<ITargetable> currentTargets = [];
+    Dictionary<ITargetable, IDistribution> distributions = [];
+    object legal = Fake<IExtendedObservableCollection<ITargetable>>();
+    FakeObject.Of(legal).Items = legalTargets.Where(target => !currentTargets.Contains(target));
+    object current = Fake<IExtendedObservableCollection<ITargetable>>();
+    FakeObject.Of(current).Items = currentTargets;
+
+    ITargetSet targetSet = Fake<ITargetSet>(
+        [("MinimumTargets", minimum), ("MaximumTargets", maximum), ("LegalTargets", legal), ("CurrentTargets", current), ("Distributions", distributions), .. values]);
+    FakeObject.Of(targetSet).Methods["AddTarget"] = arguments =>
+    {
+        currentTargets.Add((ITargetable)arguments[0]!);
+        distributions[(ITargetable)arguments[0]!] = Fake<IDistribution>(("Value", 1));
+        return null;
+    };
+    FakeObject.Of(targetSet).Methods["RemoveTarget"] = arguments => currentTargets.Remove((ITargetable)arguments[0]!) ? null : throw new InvalidOperationException();
+    FakeObject.Of(targetSet).Methods["ModifyTargetValue"] = arguments =>
+    {
+        FakeObject.Of(distributions[(ITargetable)arguments[0]!])["Value"] = arguments[1]!;
+        return null;
+    };
+    return targetSet;
+}
+
+static string DescribeCardAction(ICardAction cardAction)
+{
+    string modes = string.IsNullOrEmpty(cardAction.ModeChoiceMapping) ? "" : $" mode {cardAction.ModeChoiceMapping}";
+    string targets = string.Concat(cardAction.Targets.Select(targetSet => $" [{string.Join(",", targetSet.CurrentTargets
+        .Select(target => targetSet.IsDistributedAmongTargets ? $"{target.Id}x{targetSet.Distributions[target].Value}" : $"{target.Id}"))}]"));
+    string description = cardAction.Name + modes + targets;
+    foreach (ITargetSet targetSet in cardAction.Targets)
+    {
+        targetSet.CurrentTargets.ToList().ForEach(targetSet.RemoveTarget); // as MTGO does after sending
+    }
+    return description;
+}
 
 static void Check(bool isTrue, string promise)
 {
@@ -117,7 +279,14 @@ public class FakeObject : DispatchProxy
 
     public Func<MagicColors, IEnumerable<IManaPoolItem>>? GetItem { get; set; }
 
-    public List<IGameCard>? Cards { get; set; }
+    public List<IGameCard>? Cards
+    {
+        set => Items = value;
+    }
+
+    public IEnumerable<object>? Items { get; set; }
+
+    public Dictionary<string, Func<object?[], object?>> Methods { get; } = [];
 
     public object this[string name]
     {
@@ -128,19 +297,30 @@ public class FakeObject : DispatchProxy
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
-        switch (targetMethod!.Name)
+        if (Methods.TryGetValue(targetMethod!.Name, out Func<object?[], object?>? method))
+        {
+            return method(args!);
+        }
+        switch (targetMethod.Name)
         {
             case "GetCardZone":
                 return GetCardZone!((CardZone)args![0]!, args.Length > 1 ? (IGamePlayer?)args[1] : null);
             case "get_Item" when GetItem is not null:
                 return GetItem((MagicColors)args![0]!);
+            case "get_Item" when args![0] is int index:
+                return Items!.ElementAt(index);
             case "GetEnumerator":
-                return Cards?.GetEnumerator() ?? throw new NotSupportedException("Operation not supported");
+                return Items?.GetEnumerator() ?? throw new NotSupportedException("Operation not supported");
             case "get_Count" when targetMethod.DeclaringType != typeof(IGame):
-                return Cards?.Count ?? 0;
+                return Items?.Count() ?? 0;
             case "CopyTo":
-                Cards!.CopyTo((IGameCard[])args![0]!, (int)args[1]!);
+                Items!.ToArray().CopyTo((Array)args![0]!, (int)args[1]!);
                 return null;
+        }
+        if (targetMethod.Name.StartsWith("set_"))
+        {
+            _values[targetMethod.Name.Replace("set_", "")] = args![0]!;
+            return null;
         }
         if (_values.TryGetValue(targetMethod.Name.Replace("get_", ""), out object? value))
         {

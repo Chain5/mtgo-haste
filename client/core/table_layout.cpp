@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <ranges>
 #include <unordered_map>
 
 namespace haste {
@@ -25,7 +26,7 @@ struct Side {
     Cards exile;
 };
 
-bool contains(const std::string& text, const char* word) {
+bool hasWord(const std::string& text, const char* word) {
     return text.find(word) != std::string::npos;
 }
 
@@ -146,7 +147,7 @@ TableLayout layoutTable(const GameState& gameState, float width, float height) {
             if (host != cardsInOrder.end() && host->second->zone == protocol::Zone::Battlefield
                 && host->second->attached_to_id == 0) {
                 attachments[host->first].push_back(card);
-            } else if (contains(card->types, "Creature") || card->is_face_down) {
+            } else if (hasWord(card->types, "Creature") || card->is_face_down) {
                 controllerSide.creatures.push_back(card);
             } else {
                 controllerSide.others.push_back(card);
@@ -211,6 +212,40 @@ TableLayout layoutTable(const GameState& gameState, float width, float height) {
     placer.placeRow(revealed, inset({width - rightWidth, height * 0.45F, rightWidth, height * 0.15F}));
     placer.placeRow(shown, inset({leftWidth, height * 0.3F, centerWidth, height * 0.3F}));
     return layout;
+}
+
+std::int32_t cardAt(const TableLayout& tableLayout, float x, float y) {
+    for (const CardPlacement& placement : tableLayout.cards | std::views::reverse) {
+        const float width = placement.isTapped ? placement.height : placement.width;
+        const float height = placement.isTapped ? placement.width : placement.height;
+        if (contains({placement.x - width / 2, placement.y - height / 2, width, height}, x, y)) {
+            return placement.cardId;
+        }
+    }
+    return 0;
+}
+
+std::vector<Rect> layoutButtons(const Rect& area, std::size_t count) {
+    constexpr float ButtonHeight = 40;
+    constexpr float Gap = 4;
+    constexpr float MaxAreaShare = 0.7F; // the rest is for the text of the prompt
+
+    const auto rowsThatFit = std::max<std::size_t>(1, static_cast<std::size_t>(area.height * MaxAreaShare / (ButtonHeight + Gap)));
+    const std::size_t columnCount = std::max<std::size_t>(1, (count + rowsThatFit - 1) / rowsThatFit);
+    const std::size_t rowCount = (count + columnCount - 1) / columnCount;
+    const float columnWidth = area.width / static_cast<float>(columnCount);
+    const float top = area.y + area.height - static_cast<float>(rowCount) * (ButtonHeight + Gap);
+
+    std::vector<Rect> buttons;
+    for (std::size_t index = 0; index < count; ++index) {
+        buttons.push_back({area.x + static_cast<float>(index % columnCount) * columnWidth + Gap,
+                           top + static_cast<float>(index / columnCount) * (ButtonHeight + Gap), columnWidth - 2 * Gap, ButtonHeight});
+    }
+    return buttons;
+}
+
+bool contains(const Rect& rect, float x, float y) {
+    return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
 }
 
 } // namespace haste

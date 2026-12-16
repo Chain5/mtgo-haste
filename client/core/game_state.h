@@ -14,6 +14,7 @@ public:
     [[nodiscard]] bool apply(const Haste::Protocol::Update& update);
 
     bool hasSnapshot() const { return hasSnapshot_; }
+    std::uint64_t sequence() const { return sequence_; }
     const Haste::Protocol::GameInfoT& game() const { return game_; }
     const std::unordered_map<std::uint8_t, Haste::Protocol::PlayerT>& playersBySeat() const { return playersBySeat_; }
     const std::unordered_map<std::int32_t, Haste::Protocol::CardT>& cardsById() const { return cardsById_; }

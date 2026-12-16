@@ -11,6 +11,9 @@ public static class ProtocolWriter
 
     public static byte[] ToFrame(UpdateT update) => ToFrame(new MessageUnion { Type = Message.Update, Value = update });
 
+    public static byte[] ToFrame(CommandRefusedT commandRefused) =>
+        ToFrame(new MessageUnion { Type = Message.CommandRefused, Value = commandRefused });
+
     private static byte[] ToFrame(MessageUnion message)
     {
         FlatBufferBuilder builder = new(4096);

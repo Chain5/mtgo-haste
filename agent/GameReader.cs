@@ -22,6 +22,12 @@ public sealed class GameReader(IGame _game)
     private Dictionary<int, (CardT Card, byte[] Bytes)> _cards = [];
     private ulong _sequence;
 
+    /// <summary>
+    /// The last update that changed the prompt or a card. Who has seen it knows what they are answering to: after it, only
+    /// clocks and other totals of the players have moved.
+    /// </summary>
+    public ulong TableSequence { get; private set; }
+
     /// <summary>The whole game as last read, for a client that connects now. The next update follows it.</summary>
     public UpdateT LastSnapshot() => new()
     {
@@ -59,12 +65,12 @@ public sealed class GameReader(IGame _game)
         };
         (_gameInfo, _gameInfoBytes, _players, _cards) = (gameInfo, gameInfoBytes, players, cards);
         if (update.Game is null && update.Players.Count == 0 && update.Cards.Count == 0 && update.RemovedCardIds.Count == 0)
-        {
             return null;
-        }
 
         update.IsSnapshot = _sequence == 0;
         update.Sequence = ++_sequence;
+        if (update.Game is not null || update.Cards.Count > 0 || update.RemovedCardIds.Count > 0)
+            TableSequence = _sequence;
         return update;
     }
 
@@ -104,7 +110,7 @@ public sealed class GameReader(IGame _game)
         {
             Text = gamePrompt.Text,
             IsMulligan = gamePrompt.IsMulligan,
-            Options = gamePrompt.Options?.Values.SelectMany(gameActions => gameActions).Select(ReadAction).ToList() ?? [],
+            Options = GameActions.OfPrompt(_game).Select(ReadAction).ToList(),
         },
     };
 
@@ -173,22 +179,54 @@ public sealed class GameReader(IGame _game)
         return card;
     }
 
-    private static ProtocolAction ReadAction(IGameAction gameAction, int index)
+    private ProtocolAction ReadAction(IGameAction gameAction, int index)
     {
-        ICardAction? cardAction = gameAction as ICardAction;
-        return new ProtocolAction
+        var cardAction = gameAction as ICardAction;
+        var choices = GameActions.ChoicesOf(_game, gameAction).Select(choice => choice.Name).ToList();
+        ProtocolAction action = new()
         {
             Id = (uint)index,
             Name = gameAction.Name,
             IsDefault = gameAction.IsDefault,
             IsMana = cardAction?.IsManaAbility ?? false,
-            TargetSets = cardAction?.Targets?.Select(targetSet => new TargetSetT
+            TargetSets = [],
+            Modes = [],
+            Choices = choices.Count <= GameActions.MaxChoices ? choices : [],
+            ConfirmText = GameActions.ConfirmTextOf(gameAction),
+            MustUseMtgo = choices.Count > GameActions.MaxChoices || !GameActions.IsSupported(gameAction),
+        };
+        if (cardAction is null)
+            return action;
+
+        List<(byte Index, uint Id, string Text)> modes = GameActions.ModesOf(cardAction);
+        if (GameActions.HasModesToChoose(cardAction))
+        {
+            action.Modes = modes.Select(mode => new ModeT { Index = mode.Index, Text = mode.Text }).ToList();
+            action.ModeMinimum = (int)cardAction.ModeMinChoices;
+            action.ModeMaximum = (int)cardAction.ModeMaxChoices;
+        }
+        else if (modes.Count > 0)
+        {
+            // MTGO lists the same action once for every combination of modes: the name alone would not tell them apart.
+            action.Name = string.Join(" + ", modes.Select(mode => mode.Text));
+        }
+
+        if (GameActions.NeedsTargets(cardAction))
+        {
+            action.TargetSets = cardAction.Targets.Select(targetSet => new TargetSetT
             {
                 Text = targetSet.Description,
                 Minimum = targetSet.MinimumTargets,
                 Maximum = targetSet.MaximumTargets,
                 LegalTargetIds = targetSet.LegalTargets?.Select(target => target.Id).ToList() ?? [],
-            }).ToList() ?? [],
-        };
+                Mode = (sbyte)(action.Modes.Count == 0 || targetSet.RelatedPropertyKey == 0
+                    ? -1
+                    : modes.FindIndex(mode => mode.Id == targetSet.RelatedPropertyKey) is var found and >= 0 ? modes[found].Index : -1),
+                IsDistributed = targetSet.IsDistributedAmongTargets,
+                TotalToAssign = targetSet.TotalToAssign,
+                MustAssignAll = GameActions.MustAssignAll(targetSet),
+            }).ToList();
+        }
+        return action;
     }
 }

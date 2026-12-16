@@ -12,6 +12,8 @@ class CardView : public godot::Control {
 
 public:
     void setCard(const Haste::Protocol::CardT& card);
+    // While the player chooses targets: whether this one can be, and how many times it is already.
+    void setTarget(bool isLegal, int timesChosen);
     void moveTo(const CardPlacement& placement);
     // For a card that has just changed zone: it starts where the old one was.
     void startFrom(const CardView& previousView);
@@ -32,6 +34,8 @@ private:
     };
 
     Haste::Protocol::CardT card_;
+    bool isLegalTarget_ = false;
+    int timesChosen_ = 0;
     Pose pose_;
     Pose targetPose_;
     bool hasPose_ = false;

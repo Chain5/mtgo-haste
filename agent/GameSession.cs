@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
@@ -31,9 +32,15 @@ internal sealed class GameSession(IGame _game)
     public static void SendSnapshot()
     {
         if (_current is not null)
-        {
             PipeServer.Send(ProtocolWriter.ToFrame(_current._gameReader.LastSnapshot()));
-        }
+    }
+
+    /// <summary>A command from the client, on the UI thread.</summary>
+    public static void RunCommand(CommandT command)
+    {
+        string? refusal = _current is null || _current._isClosed ? "There is no game" : _current.Run(command);
+        if (refusal is not null)
+            PipeServer.Send(ProtocolWriter.ToFrame(new CommandRefusedT { Reason = refusal }));
     }
 
     public void Start()
@@ -53,12 +60,33 @@ internal sealed class GameSession(IGame _game)
         OnEvent("Started");
     }
 
+    private string? Run(CommandT command)
+    {
+        ReadChanges(); // What has just arrived from the server counts too.
+        if (_isClosed)
+            return "The game is over";
+
+        // Without this, an OK meant for one spell would let the next one resolve.
+        string? refusal = command.Sequence < _gameReader.TableSequence ? "The game has changed: look again" : CommandRunner.Run(_game, command);
+        WriteLine(new()
+        {
+            ["command"] = command.ActionId,
+            ["ms"] = _clock.ElapsedMilliseconds,
+            ["sequence"] = command.Sequence,
+            ["card"] = command.CardId,
+            ["choice"] = command.Choice,
+            ["modes"] = command.Modes?.Select(mode => (int)mode).ToList(),
+            ["targets"] = command.Targets?.Select(targetChoice => targetChoice.TargetIds).ToList(),
+            ["refusal"] = refusal,
+        });
+        OnEvent("Command");
+        return refusal;
+    }
+
     private void OnEvent(string eventName) => AgentLog.Guard(() =>
     {
         if (!IsFollowing())
-        {
             return;
-        }
 
         WriteLine(new() { ["event"] = eventName, ["ms"] = _clock.ElapsedMilliseconds });
 
@@ -90,29 +118,22 @@ internal sealed class GameSession(IGame _game)
     {
         _isReadPending = false;
         if (_captureWriter is null)
-        {
             return;
-        }
 
         // The client first: it is the one that is waiting.
         var readClock = Stopwatch.StartNew();
         UpdateT? update = _gameReader.ReadUpdate();
         double readMs = readClock.Elapsed.TotalMilliseconds;
         if (update is not null)
-        {
             Publish(update);
-        }
 
         foreach (string change in _gameCapture.ReadChanges())
-        {
             _captureWriter.WriteLine(change);
-        }
+
         WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
 
         if (_game.GameState == WotC.MtGO.Client.Model.Play.GameState.Finished)
-        {
             Close();
-        }
     }
 
     private void Publish(UpdateT update)

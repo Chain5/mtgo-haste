@@ -6,7 +6,7 @@
 namespace Haste.Protocol;
 
 // Bump on any change an older client or agent cannot read.
-enum ProtocolVersion : ushort { Current = 2 }
+enum ProtocolVersion : ushort { Current = 3 }
 
 enum GameStatus : ubyte { Unknown = 0, NotStarted, Started, Finished }
 
@@ -36,14 +36,26 @@ table Action {
   name: string;
   is_default: bool;
   is_mana: bool;
-  target_sets: [TargetSet];
+  target_sets: [TargetSet]; // empty when MTGO asks for the targets later
+  modes: [Mode]; // only those that can be chosen now
+  mode_minimum: int;
+  mode_maximum: int;
+  choices: [string]; // when not empty, the player must pick one: a color, a number, a player
+  confirm_text: string; // when not empty, ask before doing it
+  must_use_mtgo: bool; // not supported here yet: the player has to do it in MTGO
 }
+
+table Mode { index: ubyte; text: string; }
 
 table TargetSet {
   text: string;
   minimum: int;
   maximum: int;
   legal_target_ids: [int];
+  mode: byte = -1; // the Mode.index it belongs to, or -1: needed whatever the modes
+  is_distributed: bool; // the player also divides total_to_assign among the targets
+  total_to_assign: int; // at most
+  must_assign_all: bool;
 }
 
 table Prompt {
@@ -132,7 +144,23 @@ table Update {
   removed_card_ids: [int];
 }
 
-union Message { Hello, Update }
+// From the client: do this action. The agent does it only if what the player was looking at is still true.
+table Command {
+  sequence: ulong; // the last update the player had seen
+  card_id: int; // 0 for an option of the prompt
+  action_id: uint;
+  choice: int; // index in Action.choices
+  modes: [ubyte]; // Mode.index
+  targets: [TargetChoice];
+}
+
+// An id repeated in a distributed set means more of the total: [7, 7, 9] is two to 7 and one to 9.
+table TargetChoice { target_set: int; target_ids: [int]; }
+
+// The agent did not do the last command, and nothing changed. A command that was done has no answer but the next updates.
+table CommandRefused { reason: string; }
+
+union Message { Hello, Update, Command, CommandRefused }
 
 table Envelope { message: Message (required); }
 

@@ -65,21 +65,25 @@ internal static class PipeServer
         _outgoingFrames = outgoingFrames;
         Application.Current.Dispatcher.BeginInvoke(new System.Action(() => AgentLog.Guard(GameSession.SendSnapshot)));
 
-        // The client sends nothing yet: this read ends when it leaves.
         Task.Run(() =>
         {
             try
             {
-                byte[] discarded = new byte[256];
-                while (pipe.Read(discarded, 0, discarded.Length) > 0)
+                while (CommandReader.Read(pipe) is CommandT command)
                 {
+                    Application.Current.Dispatcher.BeginInvoke(new System.Action(() => AgentLog.Guard(() => GameSession.RunCommand(command))));
                 }
             }
-            catch (Exception)
+            catch (IOException)
             {
                 // The pipe broke: the same as leaving.
             }
+            catch (Exception exception)
+            {
+                AgentLog.Write(exception.ToString());
+            }
             outgoingFrames.CompleteAdding();
+            pipe.Dispose(); // A client we cannot understand any more must notice, and connect again.
         });
 
         try
@@ -89,7 +93,7 @@ internal static class PipeServer
                 pipe.Write(frame, 0, frame.Length);
             }
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
             // The client left while a frame was on its way.
         }

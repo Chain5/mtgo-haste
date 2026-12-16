@@ -1,6 +1,7 @@
 #pragma once
 
 #include <godot_cpp/classes/control.hpp>
+#include <godot_cpp/classes/input_event.hpp>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -8,6 +9,7 @@
 #include "card_view.h"
 #include "core/frame_reader.h"
 #include "core/inbox.h"
+#include "core/interaction.h"
 #include "core/replay.h"
 
 #ifdef _WIN32
@@ -16,7 +18,7 @@
 
 namespace haste {
 
-// The game table: follows MTGO through the pipe or, started with `-- --replay=<file.frames>`, a recorded game.
+// The game table: plays the game in MTGO through the pipe or, started with `-- --replay=<file.frames>`, shows a recorded one.
 class HasteTable : public godot::Control {
     GDCLASS(HasteTable, godot::Control)
 
@@ -24,6 +26,8 @@ public:
     void _ready() override;
     void _process(double delta) override;
     void _draw() override;
+    void _gui_input(const godot::Ref<godot::InputEvent>& event) override;
+    void _unhandled_key_input(const godot::Ref<godot::InputEvent>& event) override;
     void _notification(int what);
 
 protected:
@@ -34,11 +38,16 @@ private:
     void readPipe();
     void handle(const Haste::Protocol::Envelope& envelope);
     void syncCards();
+    void click(float x, float y);
+    void sendCommand();
+    void showInteraction();
     void drawPlayer(const Haste::Protocol::PlayerT& player, const Rect& area);
     void drawPrompt(const Rect& area);
+    const Rect& panelOf(const Haste::Protocol::PlayerT& player) const;
     int shownClockSeconds(const Haste::Protocol::PlayerT& player) const;
 
     GameState gameState_;
+    Interaction interaction_;
     TableLayout layout_;
     std::unordered_map<std::int32_t, CardView*> cardViews_; // owned by the scene tree
     bool hasChanged_ = false;

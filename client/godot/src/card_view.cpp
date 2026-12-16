@@ -1,5 +1,6 @@
 #include "card_view.h"
 
+#include <algorithm>
 #include <cmath>
 #include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/style_box_flat.hpp>
@@ -41,6 +42,14 @@ void CardView::setCard(const Haste::Protocol::CardT& card) {
     card_ = card;
     set_mouse_filter(MOUSE_FILTER_IGNORE);
     queue_redraw();
+}
+
+void CardView::setTarget(bool isLegal, int timesChosen) {
+    if (isLegal != isLegalTarget_ || timesChosen != timesChosen_) {
+        isLegalTarget_ = isLegal;
+        timesChosen_ = timesChosen;
+        queue_redraw();
+    }
 }
 
 void CardView::moveTo(const CardPlacement& placement) {
@@ -93,10 +102,22 @@ void CardView::_draw() {
     face->set_bg_color(faceColor(card_));
     face->set_corner_radius_all(static_cast<int>(5 * unit));
     face->set_border_width_all(static_cast<int>(std::max(1.0F, 1.5F * unit)));
-    const bool isPlayableFromHand = card_.zone == Haste::Protocol::Zone::Hand && !card_.actions.empty();
-    face->set_border_color(card_.is_attacking || card_.is_blocking ? godot::Color(0.95F, 0.35F, 0.3F)
-                               : isPlayableFromHand                ? godot::Color(0.45F, 0.85F, 0.95F)
-                                                                   : godot::Color(0.06F, 0.06F, 0.08F));
+    // Lands that can give mana are left out: they nearly always can. On the stack the actions are only automatic answers.
+    const bool isUsable = card_.zone != Haste::Protocol::Zone::Stack
+        && std::ranges::any_of(card_.actions, [](const auto& action) { return !action->is_mana; });
+    if (timesChosen_ > 0) {
+        face->set_border_color({0.4F, 0.95F, 0.45F});
+        face->set_border_width_all(static_cast<int>(4 * unit));
+    } else if (isLegalTarget_) {
+        face->set_border_color({1, 0.75F, 0.25F});
+        face->set_border_width_all(static_cast<int>(3 * unit));
+    } else if (card_.is_attacking || card_.is_blocking) {
+        face->set_border_color({0.95F, 0.35F, 0.3F});
+    } else if (isUsable) {
+        face->set_border_color({0.45F, 0.85F, 0.95F});
+    } else {
+        face->set_border_color({0.06F, 0.06F, 0.08F});
+    }
     draw_style_box(face, {{0, 0}, size});
     if (card_.is_hidden) {
         return;
@@ -113,6 +134,9 @@ void CardView::_draw() {
     const godot::Color white(0.95F, 0.95F, 0.95F);
     const godot::Color grey(0.72F, 0.74F, 0.78F);
 
+    if (timesChosen_ > 1) {
+        write(godot::vformat("x%d", timesChosen_), 40, 16, godot::HORIZONTAL_ALIGNMENT_CENTER, {0.4F, 0.95F, 0.45F});
+    }
     write(toGodot(card_.name), 12, 8, godot::HORIZONTAL_ALIGNMENT_LEFT, white);
     write(toGodot(card_.types), 60, 6, godot::HORIZONTAL_ALIGNMENT_LEFT, grey);
 

@@ -15,17 +15,17 @@ Our process:                             client (C++ core + Godot extension)
 |---|---|
 | `agent/` | C# on .NET Framework 4.7.2, inside MTGO |
 | `bootstrap/` | Native DLL injected into MTGO; starts the agent in the CLR MTGO already runs |
-| `client/core/` | Frame reader, game state, table layout and replay. Pure C++, no Godot and no Win32 |
+| `client/core/` | Frame reader and writer, game state, table layout, the choices of the player, replay. Pure C++, no Godot and no Win32 |
 | `client/godot/` | Godot extension and project |
 | `client/injector/` | `haste-inject.exe <pid>`, puts the bootstrap into MTGO |
-| `client/pipe/` | Reads the agent's pipe (Windows only) |
+| `client/pipe/` | Reads and writes the agent's pipe (Windows only) |
 | `protocol/` | `haste.fbs`, the only definition of the messages, and the code generated from it |
 | `tests/` | Core tests, and C# frames read back by C++ |
 
 ## Build (Linux)
 
 Needs cmake, ninja, g++ and the .NET 10 SDK. For the Windows build, also mingw-w64
-(`sudo apt install g++-mingw-w64-x86-64`) or Docker; with Wine installed, that build also tests the bootstrap.
+(`sudo apt install g++-mingw-w64-x86-64`) or Docker; with Wine installed, that build also tests the bootstrap and the pipe.
 The first build compiles godot-cpp and takes a few minutes; `-DHASTE_BUILD_GODOT=OFF` skips it.
 
 ```bash
@@ -48,6 +48,11 @@ Copy `build/dist` to the Windows machine, start MTGO, then run `haste-inject.exe
 Then start the client with the Godot executable for Windows (the standard version, not .NET): `Godot.exe --path client`.
 It connects by itself, before or after the agent starts.
 
+Click a card to use it, then its targets; a click on a target again removes it, or adds one when dividing damage. Space
+presses the highlighted button, Esc or the right button cancels. **The clicks are real moves in MTGO.** What the client
+cannot do yet (ordering, dividing combat damage, long lists) it leaves to MTGO's own window, and says so.
+
 Every game you play and every replay opened after that is written to `%LOCALAPPDATA%\Haste\recordings`: the `.frames`
-file is what the client received, to replay it; the `.jsonl` file has more detail, to study MTGO. Nothing is sent to MTGO.
+file is what the client received, to replay it; the `.jsonl` file has more detail, to study MTGO. It also has every
+command the client sent, and why one was refused.
 Cards the player cannot see are recorded without their name. Both files contain the names of the players.

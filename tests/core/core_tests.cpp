@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "core/frame_reader.h"
+#include "core/frame_writer.h"
 #include "core/game_state.h"
+#include "core/interaction.h"
 #include "core/prompt_text.h"
 #include "core/replay.h"
 #include "core/table_layout.h"
@@ -194,6 +196,159 @@ void laysOutTheTable() {
     CHECK(placementOf(layout, 3).x == placementOf(layout, 2).x);
 }
 
+// One card with one action, and a prompt with OK.
+protocol::UpdateT tableWithAction(const protocol::ActionT& action) {
+    protocol::UpdateT update;
+    update.is_snapshot = true;
+    update.game = std::make_unique<protocol::GameInfoT>();
+    update.game->prompt = std::make_unique<protocol::PromptT>();
+    update.game->prompt->text = "Cast spells";
+    update.game->prompt->options.push_back(std::make_unique<protocol::ActionT>());
+    update.game->prompt->options.back()->name = "OK";
+    update.game->prompt->options.back()->is_default = true;
+    update.cards.push_back(makeCard(20, 0, protocol::Zone::Hand));
+    update.cards.back()->actions.push_back(std::make_unique<protocol::ActionT>(action));
+    return update;
+}
+
+std::unique_ptr<protocol::TargetSetT> targetSet(int minimum, int maximum, std::vector<std::int32_t> legalTargetIds, int mode = -1) {
+    auto targetSet = std::make_unique<protocol::TargetSetT>();
+    targetSet->minimum = minimum;
+    targetSet->maximum = maximum;
+    targetSet->legal_target_ids = std::move(legalTargetIds);
+    targetSet->mode = static_cast<std::int8_t>(mode);
+    return targetSet;
+}
+
+void answersThePrompt() {
+    const haste::GameState gameState = stateOf(tableWithAction({}));
+    haste::Interaction interaction;
+    CHECK(interaction.text(gameState) == "Cast spells");
+    interaction.pressDefault(gameState);
+    const auto command = interaction.takeCommand();
+    CHECK(command && command->card_id == 0 && command->action_id == 0);
+
+    interaction.pressDefault(gameState); // a double click: the first OK has no answer yet
+    CHECK(!interaction.takeCommand());
+    interaction.onTableChanged();
+    interaction.pressDefault(gameState);
+    CHECK(interaction.takeCommand());
+    interaction.advance(haste::Interaction::AnswerTimeoutSeconds); // no answer ever came
+    interaction.pressDefault(gameState);
+    CHECK(interaction.takeCommand());
+}
+
+void choosesTargets() {
+    protocol::ActionT cast;
+    cast.target_sets.push_back(targetSet(1, 1, {7, 9}));
+    cast.target_sets.push_back(targetSet(0, 2, {0, 7, 9})); // player 0 is a target too
+    const haste::GameState gameState = stateOf(tableWithAction(cast));
+    haste::Interaction interaction;
+
+    interaction.clickCard(gameState, 20);
+    CHECK(!interaction.takeCommand());
+    CHECK(interaction.isLegalTarget(7) && !interaction.isLegalTarget(20));
+    interaction.clickCard(gameState, 20); // not a target: nothing happens
+    interaction.clickCard(gameState, 7); // the first set is full, on to the second
+    interaction.clickPlayer(0);
+    CHECK(interaction.timesChosen(0) == 1);
+    interaction.clickPlayer(0); // changed their mind
+    CHECK(interaction.timesChosen(0) == 0);
+    interaction.clickPlayer(0);
+    interaction.pressDefault(gameState); // Done
+    const auto command = interaction.takeCommand();
+    CHECK(command && command->card_id == 20 && command->targets.size() == 2);
+    CHECK(command->targets[0]->target_ids == std::vector<std::int32_t>{7});
+    CHECK(command->targets[1]->target_set == 1 && command->targets[1]->target_ids == std::vector<std::int32_t>{0});
+
+    interaction.onTableChanged();
+    interaction.clickCard(gameState, 20);
+    interaction.clickCard(gameState, 7);
+    interaction.onTableChanged(); // the table moved under the player: start again
+    CHECK(!interaction.isLegalTarget(9) && interaction.timesChosen(7) == 0 && !interaction.takeCommand());
+}
+
+void dividesDamage() {
+    protocol::ActionT cast;
+    cast.target_sets.push_back(targetSet(1, 2, {7, 8, 9}));
+    cast.target_sets.back()->is_distributed = true;
+    cast.target_sets.back()->must_assign_all = true;
+    cast.target_sets.back()->total_to_assign = 3;
+    const haste::GameState gameState = stateOf(tableWithAction(cast));
+    haste::Interaction interaction;
+
+    interaction.clickCard(gameState, 20);
+    interaction.clickCard(gameState, 7);
+    interaction.clickCard(gameState, 9);
+    interaction.clickCard(gameState, 8); // a third target is too many
+    CHECK(interaction.buttons(gameState).size() == 1); // only Cancel: one is still to assign
+    interaction.clickCard(gameState, 7);
+    interaction.clickCard(gameState, 7); // nothing is left
+    CHECK(interaction.timesChosen(7) == 2 && interaction.timesChosen(8) == 0);
+    interaction.pressDefault(gameState);
+    CHECK((interaction.takeCommand()->targets.at(0)->target_ids == std::vector<std::int32_t>{7, 9, 7}));
+}
+
+void choosesModes() {
+    protocol::ActionT cast;
+    for (const std::uint8_t index : {0, 1}) {
+        cast.modes.push_back(std::make_unique<protocol::ModeT>());
+        cast.modes.back()->index = index;
+        cast.target_sets.push_back(targetSet(1, 1, {7}, index));
+    }
+    cast.mode_minimum = cast.mode_maximum = 1;
+    const haste::GameState gameState = stateOf(tableWithAction(cast));
+    haste::Interaction interaction;
+
+    interaction.clickCard(gameState, 20);
+    interaction.press(gameState, 1);
+    interaction.clickCard(gameState, 7);
+    const auto command = interaction.takeCommand();
+    CHECK(command && command->modes == std::vector<std::uint8_t>{1});
+    CHECK(command->targets.size() == 1 && command->targets[0]->target_set == 1); // the other mode asks nothing
+}
+
+void leavesToMtgoWhatItCannotDo() {
+    protocol::UpdateT update = tableWithAction({});
+    update.game->prompt->options.push_back(std::make_unique<protocol::ActionT>());
+    update.game->prompt->options.back()->must_use_mtgo = true;
+    const haste::GameState gameState = stateOf(update);
+    haste::Interaction interaction;
+    interaction.pressDefault(gameState); // OK alone would confirm what the player cannot see here
+    CHECK(interaction.buttons(gameState).empty() && !interaction.takeCommand());
+}
+
+void findsWhatIsUnderTheMouse() {
+    haste::TableLayout layout;
+    layout.cards = {{1, 100, 100, 60, 80, false}, {2, 120, 100, 60, 80, true}};
+    CHECK(haste::cardAt(layout, 75, 100) == 1);
+    CHECK(haste::cardAt(layout, 110, 100) == 2); // the one on top
+    CHECK(haste::cardAt(layout, 120, 135) == 1); // above a tapped card, which is lower than it is wide
+    CHECK(haste::cardAt(layout, 300, 300) == 0);
+
+    const haste::Rect area = {1300, 500, 300, 350};
+    for (const std::size_t count : {1, 3, 25}) {
+        const std::vector<haste::Rect> buttons = haste::layoutButtons(area, count);
+        CHECK(buttons.size() == count);
+        for (const haste::Rect& button : buttons) {
+            CHECK(haste::contains(area, button.x, button.y));
+            CHECK(haste::contains(area, button.x + button.width - 1, button.y + button.height - 1));
+            CHECK(std::ranges::count_if(buttons, [&](const haste::Rect& other) { return haste::contains(other, button.x, button.y); }) == 1);
+        }
+    }
+}
+
+// Read back by tests/agent.
+void writesCommand(const char* path) {
+    protocol::CommandT command;
+    command.sequence = 5;
+    command.card_id = 20;
+    command.targets.push_back(std::make_unique<protocol::TargetChoiceT>());
+    command.targets.back()->target_ids = {7, 7, 9};
+    const Bytes frame = haste::toFrame(command);
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(frame.data()), static_cast<std::streamsize>(frame.size()));
+}
+
 void replaysAtThePaceOfTheGame() {
     Bytes stream;
     for (const std::uint32_t elapsedMs : {0, 100, 60'100}) {
@@ -290,6 +445,8 @@ void readsFramesWrittenByCSharp(const char* path) {
 int main(int argumentCount, char** arguments) {
     if (argumentCount == 3 && std::string_view(arguments[1]) == "--recording") {
         playsRecording(arguments[2]);
+    } else if (argumentCount == 3 && std::string_view(arguments[1]) == "--write-command") {
+        writesCommand(arguments[2]);
     } else if (argumentCount == 2) {
         readsFramesWrittenByCSharp(arguments[1]);
     } else {
@@ -298,6 +455,12 @@ int main(int argumentCount, char** arguments) {
         refusesUpdateAfterGap();
         rejectsCorruptFrames();
         laysOutTheTable();
+        answersThePrompt();
+        choosesTargets();
+        dividesDamage();
+        choosesModes();
+        leavesToMtgoWhatItCannotDo();
+        findsWhatIsUnderTheMouse();
         replaysAtThePaceOfTheGame();
         cleansThePromptText();
     }

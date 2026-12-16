@@ -1,14 +1,17 @@
 #include "haste_table.h"
 
+#include <algorithm>
 #include <cmath>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/font.hpp>
+#include <godot_cpp/classes/input_event_key.hpp>
+#include <godot_cpp/classes/input_event_mouse_button.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/core/memory.hpp>
 #include <stdexcept>
 
-#include "core/prompt_text.h"
+#include "core/frame_writer.h"
 
 namespace haste {
 
@@ -19,6 +22,10 @@ namespace {
 const godot::Color White(0.95F, 0.95F, 0.95F);
 const godot::Color Grey(0.65F, 0.68F, 0.72F);
 const godot::Color Accent(0.45F, 0.85F, 0.95F);
+const godot::Color LegalTarget(1, 0.75F, 0.25F);
+const godot::Color ChosenTarget(0.4F, 0.95F, 0.45F);
+const godot::Color ButtonColor(0.22F, 0.25F, 0.3F);
+const godot::Color DefaultButtonColor(0.15F, 0.4F, 0.48F);
 const godot::Color PanelColor(0.14F, 0.16F, 0.19F);
 
 godot::String toGodot(const std::string& text) {
@@ -58,6 +65,7 @@ void HasteTable::startReplay(const godot::String& path) {
 }
 
 void HasteTable::_process(double delta) {
+    interaction_.advance(delta);
     const double lastSecond = std::floor(secondsSinceUpdate_);
     secondsSinceUpdate_ += delta;
     try {
@@ -86,7 +94,6 @@ void HasteTable::_process(double delta) {
         hasChanged_ = false;
         secondsSinceUpdate_ = 0;
         syncCards();
-        queue_redraw();
     } else if (gameState_.game().clock_seat != 0 && std::floor(secondsSinceUpdate_) != lastSecond) {
         queue_redraw(); // only for the clock
     }
@@ -97,6 +104,7 @@ void HasteTable::readPipe() {
     if (content.isNewConnection) {
         frameReader_ = FrameReader();
         gameState_ = GameState();
+        interaction_.onTableChanged();
         hasChanged_ = true;
     }
     if (content.bytes.empty()) {
@@ -116,6 +124,11 @@ void HasteTable::handle(const protocol::Envelope& envelope) {
     } else if (const protocol::Update* update = envelope.message_as_Update()) {
         if (gameState_.apply(*update)) {
             hasChanged_ = true;
+            // A clock or a life total alone does not change what the player can do.
+            if (update->is_snapshot() || update->game() != nullptr || (update->cards() != nullptr && !update->cards()->empty())
+                || (update->removed_card_ids() != nullptr && !update->removed_card_ids()->empty())) {
+                interaction_.onTableChanged();
+            }
         } else if (gameState_.hasSnapshot()) {
 #ifdef _WIN32
             if (pipeClient_) {
@@ -123,7 +136,77 @@ void HasteTable::handle(const protocol::Envelope& envelope) {
             }
 #endif
         }
+    } else if (const protocol::CommandRefused* refused = envelope.message_as_CommandRefused()) {
+        interaction_.onRefused(refused->reason() != nullptr ? refused->reason()->str() : "MTGO refused it");
+        hasChanged_ = true;
     }
+}
+
+void HasteTable::_gui_input(const godot::Ref<godot::InputEvent>& event) {
+    const godot::Ref<godot::InputEventMouseButton> mouse = event;
+    if (mouse.is_null() || !mouse->is_pressed()) {
+        return;
+    }
+    if (mouse->get_button_index() == godot::MOUSE_BUTTON_RIGHT) {
+        interaction_.cancel();
+        showInteraction();
+    } else if (mouse->get_button_index() == godot::MOUSE_BUTTON_LEFT) {
+        click(mouse->get_position().x, mouse->get_position().y);
+    }
+}
+
+void HasteTable::_unhandled_key_input(const godot::Ref<godot::InputEvent>& event) {
+    const godot::Ref<godot::InputEventKey> key = event;
+    if (key.is_null() || !key->is_pressed() || key->is_echo()) {
+        return; // Held down, it would answer one prompt after the other.
+    }
+    if (key->get_keycode() == godot::KEY_SPACE) {
+        interaction_.pressDefault(gameState_);
+    } else if (key->get_keycode() == godot::KEY_ESCAPE) {
+        interaction_.cancel();
+    }
+    sendCommand();
+    showInteraction();
+}
+
+void HasteTable::click(float x, float y) {
+    const std::vector<Rect> buttons = layoutButtons(layout_.promptArea, interaction_.buttons(gameState_).size());
+    const auto button = std::ranges::find_if(buttons, [&](const Rect& rect) { return contains(rect, x, y); });
+    if (button != buttons.end()) {
+        interaction_.press(gameState_, static_cast<std::size_t>(button - buttons.begin()));
+    } else if (const std::int32_t cardId = cardAt(layout_, x, y); cardId != 0) {
+        interaction_.clickCard(gameState_, cardId);
+    } else {
+        for (const auto& [seat, player] : gameState_.playersBySeat()) {
+            if (contains(panelOf(player), x, y)) {
+                interaction_.clickPlayer(player.target_id);
+            }
+        }
+    }
+    sendCommand();
+    showInteraction();
+}
+
+void HasteTable::sendCommand() {
+    std::optional<protocol::CommandT> command = interaction_.takeCommand();
+    if (!command) {
+        return;
+    }
+    command->sequence = gameState_.sequence();
+#ifdef _WIN32
+    if (pipeClient_) {
+        pipeClient_->send(toFrame(*command));
+        return;
+    }
+#endif
+    interaction_.onRefused("This is a recording: nothing is sent.");
+}
+
+void HasteTable::showInteraction() {
+    for (const auto& [cardId, cardView] : cardViews_) {
+        cardView->setTarget(interaction_.isLegalTarget(cardId), interaction_.timesChosen(cardId));
+    }
+    queue_redraw();
 }
 
 void HasteTable::syncCards() {
@@ -155,6 +238,7 @@ void HasteTable::syncCards() {
         }
     }
     cardViews_ = std::move(nextViews);
+    showInteraction();
 }
 
 void HasteTable::_notification(int what) {
@@ -175,15 +259,17 @@ void HasteTable::_draw() {
         return;
     }
 
-    bool hasLocalPlayer = false;
     for (const auto& [seat, player] : gameState_.playersBySeat()) {
-        hasLocalPlayer = hasLocalPlayer || player.is_local;
-    }
-    for (const auto& [seat, player] : gameState_.playersBySeat()) {
-        const bool isAtTheBottom = hasLocalPlayer ? player.is_local : seat == 1;
-        drawPlayer(player, isAtTheBottom ? layout_.localPanel : layout_.opponentPanel);
+        drawPlayer(player, panelOf(player));
     }
     drawPrompt(layout_.promptArea);
+}
+
+const Rect& HasteTable::panelOf(const protocol::PlayerT& player) const {
+    const bool hasLocalPlayer =
+        std::ranges::any_of(gameState_.playersBySeat(), [](const auto& entry) { return entry.second.is_local; });
+    const bool isAtTheBottom = hasLocalPlayer ? player.is_local : player.seat == 1;
+    return isAtTheBottom ? layout_.localPanel : layout_.opponentPanel;
 }
 
 void HasteTable::drawPlayer(const protocol::PlayerT& player, const Rect& area) {
@@ -191,6 +277,14 @@ void HasteTable::drawPlayer(const protocol::PlayerT& player, const Rect& area) {
     draw_rect(toGodot(area), PanelColor);
     if (gameState_.game().priority_seat == player.seat) {
         draw_rect(toGodot(area), Accent, false, 2);
+    }
+    const int timesChosen = interaction_.timesChosen(player.target_id);
+    if (timesChosen > 0) {
+        draw_rect(toGodot(area), ChosenTarget, false, 4);
+        draw_string(font, {area.x + 10, area.y + area.height * 0.7F}, godot::vformat("x%d", timesChosen),
+                    godot::HORIZONTAL_ALIGNMENT_RIGHT, area.width - 20, 24, ChosenTarget);
+    } else if (interaction_.isLegalTarget(player.target_id)) {
+        draw_rect(toGodot(area), LegalTarget, false, 4);
     }
 
     const float x = area.x + 10;
@@ -223,17 +317,18 @@ void HasteTable::drawPrompt(const Rect& area) {
     const float textWidth = area.width - 20;
     draw_string(font, {x, area.y + 26}, godot::vformat("Turn %d   %s", game.turn, protocol::EnumNamePhase(game.phase)),
                 godot::HORIZONTAL_ALIGNMENT_LEFT, textWidth, 16, Accent);
-    if (!game.prompt) {
-        return;
-    }
+    draw_multiline_string(font, {x, area.y + 56}, toGodot(interaction_.text(gameState_)), godot::HORIZONTAL_ALIGNMENT_LEFT,
+                          textWidth, 15, 10, White);
 
-    draw_multiline_string(font, {x, area.y + 56}, toGodot(toPlainText(game.prompt->text)), godot::HORIZONTAL_ALIGNMENT_LEFT,
-                          textWidth, 15, 6, White);
-    // Shown, not clickable: in this phase the game is played in MTGO.
-    float y = area.y + area.height - 14;
-    for (const auto& option : game.prompt->options) {
-        draw_string(font, {x, y}, toGodot(option->name), godot::HORIZONTAL_ALIGNMENT_LEFT, textWidth, 15, option->is_default ? Accent : Grey);
-        y -= 22;
+    const std::vector<Interaction::Button> buttons = interaction_.buttons(gameState_);
+    const std::vector<Rect> buttonAreas = layoutButtons(area, buttons.size());
+    for (std::size_t index = 0; index < buttons.size(); ++index) {
+        const Rect& buttonArea = buttonAreas[index];
+        draw_rect(toGodot(buttonArea), buttons[index].isDefault ? DefaultButtonColor : ButtonColor);
+        // A mode is a whole sentence: two small lines of it.
+        const bool isLong = buttons[index].text.size() > 28;
+        draw_multiline_string(font, {buttonArea.x + 8, buttonArea.y + (isLong ? 16.0F : 25.0F)}, toGodot(buttons[index].text),
+                              godot::HORIZONTAL_ALIGNMENT_LEFT, buttonArea.width - 16, isLong ? 12 : 15, 2, White);
     }
 }
 

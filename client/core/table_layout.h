@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -33,6 +34,14 @@ struct TableLayout {
     Rect promptArea;
     std::vector<CardPlacement> cards;
 };
+
+// The card under this point: the one on top. 0 when there is none.
+std::int32_t cardAt(const TableLayout& tableLayout, float x, float y);
+
+// The buttons at the bottom of an area, in reading order. Too many for one column: they share the width.
+std::vector<Rect> layoutButtons(const Rect& area, std::size_t count);
+
+bool contains(const Rect& rect, float x, float y);
 
 TableLayout layoutTable(const GameState& gameState, float width, float height);
 

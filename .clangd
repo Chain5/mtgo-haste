@@ -1,0 +1,9 @@
+# windows-release is the only preset that covers the Win32 code (bootstrap, injector, pipe).
+CompileFlags:
+  CompilationDatabase: build/windows-release
+---
+# The core tests are built only by the native preset.
+If:
+  PathMatch: tests/core/.*
+CompileFlags:
+  CompilationDatabase: build/linux-debug

@@ -24,6 +24,10 @@ struct Action;
 struct ActionBuilder;
 struct ActionT;
 
+struct Mode;
+struct ModeBuilder;
+struct ModeT;
+
 struct TargetSet;
 struct TargetSetBuilder;
 struct TargetSetT;
@@ -60,12 +64,24 @@ struct Update;
 struct UpdateBuilder;
 struct UpdateT;
 
+struct Command;
+struct CommandBuilder;
+struct CommandT;
+
+struct TargetChoice;
+struct TargetChoiceBuilder;
+struct TargetChoiceT;
+
+struct CommandRefused;
+struct CommandRefusedBuilder;
+struct CommandRefusedT;
+
 struct Envelope;
 struct EnvelopeBuilder;
 struct EnvelopeT;
 
 enum class ProtocolVersion : uint16_t {
-  Current = 2,
+  Current = 3,
   MIN = Current,
   MAX = Current
 };
@@ -332,31 +348,37 @@ enum class Message : uint8_t {
   NONE = 0,
   Hello = 1,
   Update = 2,
+  Command = 3,
+  CommandRefused = 4,
   MIN = NONE,
-  MAX = Update
+  MAX = CommandRefused
 };
 
-inline const Message (&EnumValuesMessage())[3] {
+inline const Message (&EnumValuesMessage())[5] {
   static const Message values[] = {
     Message::NONE,
     Message::Hello,
-    Message::Update
+    Message::Update,
+    Message::Command,
+    Message::CommandRefused
   };
   return values;
 }
 
 inline const char * const *EnumNamesMessage() {
-  static const char * const names[4] = {
+  static const char * const names[6] = {
     "NONE",
     "Hello",
     "Update",
+    "Command",
+    "CommandRefused",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameMessage(Message e) {
-  if (::flatbuffers::IsOutRange(e, Message::NONE, Message::Update)) return "";
+  if (::flatbuffers::IsOutRange(e, Message::NONE, Message::CommandRefused)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesMessage()[index];
 }
@@ -373,6 +395,14 @@ template<> struct MessageTraits<Haste::Protocol::Update> {
   static const Message enum_value = Message::Update;
 };
 
+template<> struct MessageTraits<Haste::Protocol::Command> {
+  static const Message enum_value = Message::Command;
+};
+
+template<> struct MessageTraits<Haste::Protocol::CommandRefused> {
+  static const Message enum_value = Message::CommandRefused;
+};
+
 template<typename T> struct MessageUnionTraits {
   static const Message enum_value = Message::NONE;
 };
@@ -383,6 +413,14 @@ template<> struct MessageUnionTraits<Haste::Protocol::HelloT> {
 
 template<> struct MessageUnionTraits<Haste::Protocol::UpdateT> {
   static const Message enum_value = Message::Update;
+};
+
+template<> struct MessageUnionTraits<Haste::Protocol::CommandT> {
+  static const Message enum_value = Message::Command;
+};
+
+template<> struct MessageUnionTraits<Haste::Protocol::CommandRefusedT> {
+  static const Message enum_value = Message::CommandRefused;
 };
 
 struct MessageUnion {
@@ -430,6 +468,22 @@ struct MessageUnion {
   const Haste::Protocol::UpdateT *AsUpdate() const {
     return type == Message::Update ?
       reinterpret_cast<const Haste::Protocol::UpdateT *>(value) : nullptr;
+  }
+  Haste::Protocol::CommandT *AsCommand() {
+    return type == Message::Command ?
+      reinterpret_cast<Haste::Protocol::CommandT *>(value) : nullptr;
+  }
+  const Haste::Protocol::CommandT *AsCommand() const {
+    return type == Message::Command ?
+      reinterpret_cast<const Haste::Protocol::CommandT *>(value) : nullptr;
+  }
+  Haste::Protocol::CommandRefusedT *AsCommandRefused() {
+    return type == Message::CommandRefused ?
+      reinterpret_cast<Haste::Protocol::CommandRefusedT *>(value) : nullptr;
+  }
+  const Haste::Protocol::CommandRefusedT *AsCommandRefused() const {
+    return type == Message::CommandRefused ?
+      reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(value) : nullptr;
   }
 };
 
@@ -518,6 +572,12 @@ struct ActionT : public ::flatbuffers::NativeTable {
   bool is_default = false;
   bool is_mana = false;
   std::vector<std::unique_ptr<Haste::Protocol::TargetSetT>> target_sets{};
+  std::vector<std::unique_ptr<Haste::Protocol::ModeT>> modes{};
+  int32_t mode_minimum = 0;
+  int32_t mode_maximum = 0;
+  std::vector<std::string> choices{};
+  std::string confirm_text{};
+  bool must_use_mtgo = false;
   ActionT() = default;
   ActionT(const ActionT &o);
   ActionT(ActionT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -532,7 +592,13 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_NAME = 6,
     VT_IS_DEFAULT = 8,
     VT_IS_MANA = 10,
-    VT_TARGET_SETS = 12
+    VT_TARGET_SETS = 12,
+    VT_MODES = 14,
+    VT_MODE_MINIMUM = 16,
+    VT_MODE_MAXIMUM = 18,
+    VT_CHOICES = 20,
+    VT_CONFIRM_TEXT = 22,
+    VT_MUST_USE_MTGO = 24
   };
   uint32_t id() const {
     return GetField<uint32_t>(VT_ID, 0);
@@ -549,6 +615,24 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetSet>> *target_sets() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetSet>> *>(VT_TARGET_SETS);
   }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Mode>> *modes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Mode>> *>(VT_MODES);
+  }
+  int32_t mode_minimum() const {
+    return GetField<int32_t>(VT_MODE_MINIMUM, 0);
+  }
+  int32_t mode_maximum() const {
+    return GetField<int32_t>(VT_MODE_MAXIMUM, 0);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *choices() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_CHOICES);
+  }
+  const ::flatbuffers::String *confirm_text() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_CONFIRM_TEXT);
+  }
+  bool must_use_mtgo() const {
+    return GetField<uint8_t>(VT_MUST_USE_MTGO, 0) != 0;
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_ID, 4) &&
@@ -559,6 +643,17 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_TARGET_SETS) &&
            verifier.VerifyVector(target_sets()) &&
            verifier.VerifyVectorOfTables(target_sets()) &&
+           VerifyOffset(verifier, VT_MODES) &&
+           verifier.VerifyVector(modes()) &&
+           verifier.VerifyVectorOfTables(modes()) &&
+           VerifyField<int32_t>(verifier, VT_MODE_MINIMUM, 4) &&
+           VerifyField<int32_t>(verifier, VT_MODE_MAXIMUM, 4) &&
+           VerifyOffset(verifier, VT_CHOICES) &&
+           verifier.VerifyVector(choices()) &&
+           verifier.VerifyVectorOfStrings(choices()) &&
+           VerifyOffset(verifier, VT_CONFIRM_TEXT) &&
+           verifier.VerifyString(confirm_text()) &&
+           VerifyField<uint8_t>(verifier, VT_MUST_USE_MTGO, 1) &&
            verifier.EndTable();
   }
   ActionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -585,6 +680,24 @@ struct ActionBuilder {
   void add_target_sets(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetSet>>> target_sets) {
     fbb_.AddOffset(Action::VT_TARGET_SETS, target_sets);
   }
+  void add_modes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Mode>>> modes) {
+    fbb_.AddOffset(Action::VT_MODES, modes);
+  }
+  void add_mode_minimum(int32_t mode_minimum) {
+    fbb_.AddElement<int32_t>(Action::VT_MODE_MINIMUM, mode_minimum, 0);
+  }
+  void add_mode_maximum(int32_t mode_maximum) {
+    fbb_.AddElement<int32_t>(Action::VT_MODE_MAXIMUM, mode_maximum, 0);
+  }
+  void add_choices(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> choices) {
+    fbb_.AddOffset(Action::VT_CHOICES, choices);
+  }
+  void add_confirm_text(::flatbuffers::Offset<::flatbuffers::String> confirm_text) {
+    fbb_.AddOffset(Action::VT_CONFIRM_TEXT, confirm_text);
+  }
+  void add_must_use_mtgo(bool must_use_mtgo) {
+    fbb_.AddElement<uint8_t>(Action::VT_MUST_USE_MTGO, static_cast<uint8_t>(must_use_mtgo), 0);
+  }
   explicit ActionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -602,11 +715,23 @@ inline ::flatbuffers::Offset<Action> CreateAction(
     ::flatbuffers::Offset<::flatbuffers::String> name = 0,
     bool is_default = false,
     bool is_mana = false,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetSet>>> target_sets = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetSet>>> target_sets = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Mode>>> modes = 0,
+    int32_t mode_minimum = 0,
+    int32_t mode_maximum = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> choices = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> confirm_text = 0,
+    bool must_use_mtgo = false) {
   ActionBuilder builder_(_fbb);
+  builder_.add_confirm_text(confirm_text);
+  builder_.add_choices(choices);
+  builder_.add_mode_maximum(mode_maximum);
+  builder_.add_mode_minimum(mode_minimum);
+  builder_.add_modes(modes);
   builder_.add_target_sets(target_sets);
   builder_.add_name(name);
   builder_.add_id(id);
+  builder_.add_must_use_mtgo(must_use_mtgo);
   builder_.add_is_mana(is_mana);
   builder_.add_is_default(is_default);
   return builder_.Finish();
@@ -618,19 +743,109 @@ inline ::flatbuffers::Offset<Action> CreateActionDirect(
     const char *name = nullptr,
     bool is_default = false,
     bool is_mana = false,
-    const std::vector<::flatbuffers::Offset<Haste::Protocol::TargetSet>> *target_sets = nullptr) {
+    const std::vector<::flatbuffers::Offset<Haste::Protocol::TargetSet>> *target_sets = nullptr,
+    const std::vector<::flatbuffers::Offset<Haste::Protocol::Mode>> *modes = nullptr,
+    int32_t mode_minimum = 0,
+    int32_t mode_maximum = 0,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *choices = nullptr,
+    const char *confirm_text = nullptr,
+    bool must_use_mtgo = false) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto target_sets__ = target_sets ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::TargetSet>>(*target_sets) : 0;
+  auto modes__ = modes ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Mode>>(*modes) : 0;
+  auto choices__ = choices ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*choices) : 0;
+  auto confirm_text__ = confirm_text ? _fbb.CreateString(confirm_text) : 0;
   return Haste::Protocol::CreateAction(
       _fbb,
       id,
       name__,
       is_default,
       is_mana,
-      target_sets__);
+      target_sets__,
+      modes__,
+      mode_minimum,
+      mode_maximum,
+      choices__,
+      confirm_text__,
+      must_use_mtgo);
 }
 
 ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuilder &_fbb, const ActionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct ModeT : public ::flatbuffers::NativeTable {
+  typedef Mode TableType;
+  uint8_t index = 0;
+  std::string text{};
+};
+
+struct Mode FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef ModeT NativeTableType;
+  typedef ModeBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_INDEX = 4,
+    VT_TEXT = 6
+  };
+  uint8_t index() const {
+    return GetField<uint8_t>(VT_INDEX, 0);
+  }
+  const ::flatbuffers::String *text() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_TEXT);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint8_t>(verifier, VT_INDEX, 1) &&
+           VerifyOffset(verifier, VT_TEXT) &&
+           verifier.VerifyString(text()) &&
+           verifier.EndTable();
+  }
+  ModeT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(ModeT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Mode> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ModeT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct ModeBuilder {
+  typedef Mode Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_index(uint8_t index) {
+    fbb_.AddElement<uint8_t>(Mode::VT_INDEX, index, 0);
+  }
+  void add_text(::flatbuffers::Offset<::flatbuffers::String> text) {
+    fbb_.AddOffset(Mode::VT_TEXT, text);
+  }
+  explicit ModeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Mode> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Mode>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Mode> CreateMode(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint8_t index = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> text = 0) {
+  ModeBuilder builder_(_fbb);
+  builder_.add_text(text);
+  builder_.add_index(index);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<Mode> CreateModeDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint8_t index = 0,
+    const char *text = nullptr) {
+  auto text__ = text ? _fbb.CreateString(text) : 0;
+  return Haste::Protocol::CreateMode(
+      _fbb,
+      index,
+      text__);
+}
+
+::flatbuffers::Offset<Mode> CreateMode(::flatbuffers::FlatBufferBuilder &_fbb, const ModeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct TargetSetT : public ::flatbuffers::NativeTable {
   typedef TargetSet TableType;
@@ -638,6 +853,10 @@ struct TargetSetT : public ::flatbuffers::NativeTable {
   int32_t minimum = 0;
   int32_t maximum = 0;
   std::vector<int32_t> legal_target_ids{};
+  int8_t mode = -1;
+  bool is_distributed = false;
+  int32_t total_to_assign = 0;
+  bool must_assign_all = false;
 };
 
 struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -647,7 +866,11 @@ struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_TEXT = 4,
     VT_MINIMUM = 6,
     VT_MAXIMUM = 8,
-    VT_LEGAL_TARGET_IDS = 10
+    VT_LEGAL_TARGET_IDS = 10,
+    VT_MODE = 12,
+    VT_IS_DISTRIBUTED = 14,
+    VT_TOTAL_TO_ASSIGN = 16,
+    VT_MUST_ASSIGN_ALL = 18
   };
   const ::flatbuffers::String *text() const {
     return GetPointer<const ::flatbuffers::String *>(VT_TEXT);
@@ -661,6 +884,18 @@ struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<int32_t> *legal_target_ids() const {
     return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_LEGAL_TARGET_IDS);
   }
+  int8_t mode() const {
+    return GetField<int8_t>(VT_MODE, -1);
+  }
+  bool is_distributed() const {
+    return GetField<uint8_t>(VT_IS_DISTRIBUTED, 0) != 0;
+  }
+  int32_t total_to_assign() const {
+    return GetField<int32_t>(VT_TOTAL_TO_ASSIGN, 0);
+  }
+  bool must_assign_all() const {
+    return GetField<uint8_t>(VT_MUST_ASSIGN_ALL, 0) != 0;
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyOffset(verifier, VT_TEXT) &&
@@ -669,6 +904,10 @@ struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<int32_t>(verifier, VT_MAXIMUM, 4) &&
            VerifyOffset(verifier, VT_LEGAL_TARGET_IDS) &&
            verifier.VerifyVector(legal_target_ids()) &&
+           VerifyField<int8_t>(verifier, VT_MODE, 1) &&
+           VerifyField<uint8_t>(verifier, VT_IS_DISTRIBUTED, 1) &&
+           VerifyField<int32_t>(verifier, VT_TOTAL_TO_ASSIGN, 4) &&
+           VerifyField<uint8_t>(verifier, VT_MUST_ASSIGN_ALL, 1) &&
            verifier.EndTable();
   }
   TargetSetT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -692,6 +931,18 @@ struct TargetSetBuilder {
   void add_legal_target_ids(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> legal_target_ids) {
     fbb_.AddOffset(TargetSet::VT_LEGAL_TARGET_IDS, legal_target_ids);
   }
+  void add_mode(int8_t mode) {
+    fbb_.AddElement<int8_t>(TargetSet::VT_MODE, mode, -1);
+  }
+  void add_is_distributed(bool is_distributed) {
+    fbb_.AddElement<uint8_t>(TargetSet::VT_IS_DISTRIBUTED, static_cast<uint8_t>(is_distributed), 0);
+  }
+  void add_total_to_assign(int32_t total_to_assign) {
+    fbb_.AddElement<int32_t>(TargetSet::VT_TOTAL_TO_ASSIGN, total_to_assign, 0);
+  }
+  void add_must_assign_all(bool must_assign_all) {
+    fbb_.AddElement<uint8_t>(TargetSet::VT_MUST_ASSIGN_ALL, static_cast<uint8_t>(must_assign_all), 0);
+  }
   explicit TargetSetBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -708,12 +959,20 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSet(
     ::flatbuffers::Offset<::flatbuffers::String> text = 0,
     int32_t minimum = 0,
     int32_t maximum = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> legal_target_ids = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> legal_target_ids = 0,
+    int8_t mode = -1,
+    bool is_distributed = false,
+    int32_t total_to_assign = 0,
+    bool must_assign_all = false) {
   TargetSetBuilder builder_(_fbb);
+  builder_.add_total_to_assign(total_to_assign);
   builder_.add_legal_target_ids(legal_target_ids);
   builder_.add_maximum(maximum);
   builder_.add_minimum(minimum);
   builder_.add_text(text);
+  builder_.add_must_assign_all(must_assign_all);
+  builder_.add_is_distributed(is_distributed);
+  builder_.add_mode(mode);
   return builder_.Finish();
 }
 
@@ -722,7 +981,11 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSetDirect(
     const char *text = nullptr,
     int32_t minimum = 0,
     int32_t maximum = 0,
-    const std::vector<int32_t> *legal_target_ids = nullptr) {
+    const std::vector<int32_t> *legal_target_ids = nullptr,
+    int8_t mode = -1,
+    bool is_distributed = false,
+    int32_t total_to_assign = 0,
+    bool must_assign_all = false) {
   auto text__ = text ? _fbb.CreateString(text) : 0;
   auto legal_target_ids__ = legal_target_ids ? _fbb.CreateVector<int32_t>(*legal_target_ids) : 0;
   return Haste::Protocol::CreateTargetSet(
@@ -730,7 +993,11 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSetDirect(
       text__,
       minimum,
       maximum,
-      legal_target_ids__);
+      legal_target_ids__,
+      mode,
+      is_distributed,
+      total_to_assign,
+      must_assign_all);
 }
 
 ::flatbuffers::Offset<TargetSet> CreateTargetSet(::flatbuffers::FlatBufferBuilder &_fbb, const TargetSetT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -1978,6 +2245,277 @@ inline ::flatbuffers::Offset<Update> CreateUpdateDirect(
 
 ::flatbuffers::Offset<Update> CreateUpdate(::flatbuffers::FlatBufferBuilder &_fbb, const UpdateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct CommandT : public ::flatbuffers::NativeTable {
+  typedef Command TableType;
+  uint64_t sequence = 0;
+  int32_t card_id = 0;
+  uint32_t action_id = 0;
+  int32_t choice = 0;
+  std::vector<uint8_t> modes{};
+  std::vector<std::unique_ptr<Haste::Protocol::TargetChoiceT>> targets{};
+  CommandT() = default;
+  CommandT(const CommandT &o);
+  CommandT(CommandT&&) FLATBUFFERS_NOEXCEPT = default;
+  CommandT &operator=(CommandT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct Command FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CommandT NativeTableType;
+  typedef CommandBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_SEQUENCE = 4,
+    VT_CARD_ID = 6,
+    VT_ACTION_ID = 8,
+    VT_CHOICE = 10,
+    VT_MODES = 12,
+    VT_TARGETS = 14
+  };
+  uint64_t sequence() const {
+    return GetField<uint64_t>(VT_SEQUENCE, 0);
+  }
+  int32_t card_id() const {
+    return GetField<int32_t>(VT_CARD_ID, 0);
+  }
+  uint32_t action_id() const {
+    return GetField<uint32_t>(VT_ACTION_ID, 0);
+  }
+  int32_t choice() const {
+    return GetField<int32_t>(VT_CHOICE, 0);
+  }
+  const ::flatbuffers::Vector<uint8_t> *modes() const {
+    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_MODES);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>> *targets() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>> *>(VT_TARGETS);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_SEQUENCE, 8) &&
+           VerifyField<int32_t>(verifier, VT_CARD_ID, 4) &&
+           VerifyField<uint32_t>(verifier, VT_ACTION_ID, 4) &&
+           VerifyField<int32_t>(verifier, VT_CHOICE, 4) &&
+           VerifyOffset(verifier, VT_MODES) &&
+           verifier.VerifyVector(modes()) &&
+           VerifyOffset(verifier, VT_TARGETS) &&
+           verifier.VerifyVector(targets()) &&
+           verifier.VerifyVectorOfTables(targets()) &&
+           verifier.EndTable();
+  }
+  CommandT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(CommandT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Command> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CommandT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct CommandBuilder {
+  typedef Command Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_sequence(uint64_t sequence) {
+    fbb_.AddElement<uint64_t>(Command::VT_SEQUENCE, sequence, 0);
+  }
+  void add_card_id(int32_t card_id) {
+    fbb_.AddElement<int32_t>(Command::VT_CARD_ID, card_id, 0);
+  }
+  void add_action_id(uint32_t action_id) {
+    fbb_.AddElement<uint32_t>(Command::VT_ACTION_ID, action_id, 0);
+  }
+  void add_choice(int32_t choice) {
+    fbb_.AddElement<int32_t>(Command::VT_CHOICE, choice, 0);
+  }
+  void add_modes(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> modes) {
+    fbb_.AddOffset(Command::VT_MODES, modes);
+  }
+  void add_targets(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>>> targets) {
+    fbb_.AddOffset(Command::VT_TARGETS, targets);
+  }
+  explicit CommandBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Command> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Command>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Command> CreateCommand(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t sequence = 0,
+    int32_t card_id = 0,
+    uint32_t action_id = 0,
+    int32_t choice = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> modes = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>>> targets = 0) {
+  CommandBuilder builder_(_fbb);
+  builder_.add_sequence(sequence);
+  builder_.add_targets(targets);
+  builder_.add_modes(modes);
+  builder_.add_choice(choice);
+  builder_.add_action_id(action_id);
+  builder_.add_card_id(card_id);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<Command> CreateCommandDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t sequence = 0,
+    int32_t card_id = 0,
+    uint32_t action_id = 0,
+    int32_t choice = 0,
+    const std::vector<uint8_t> *modes = nullptr,
+    const std::vector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>> *targets = nullptr) {
+  auto modes__ = modes ? _fbb.CreateVector<uint8_t>(*modes) : 0;
+  auto targets__ = targets ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>>(*targets) : 0;
+  return Haste::Protocol::CreateCommand(
+      _fbb,
+      sequence,
+      card_id,
+      action_id,
+      choice,
+      modes__,
+      targets__);
+}
+
+::flatbuffers::Offset<Command> CreateCommand(::flatbuffers::FlatBufferBuilder &_fbb, const CommandT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct TargetChoiceT : public ::flatbuffers::NativeTable {
+  typedef TargetChoice TableType;
+  int32_t target_set = 0;
+  std::vector<int32_t> target_ids{};
+};
+
+struct TargetChoice FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef TargetChoiceT NativeTableType;
+  typedef TargetChoiceBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_TARGET_SET = 4,
+    VT_TARGET_IDS = 6
+  };
+  int32_t target_set() const {
+    return GetField<int32_t>(VT_TARGET_SET, 0);
+  }
+  const ::flatbuffers::Vector<int32_t> *target_ids() const {
+    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_TARGET_IDS);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int32_t>(verifier, VT_TARGET_SET, 4) &&
+           VerifyOffset(verifier, VT_TARGET_IDS) &&
+           verifier.VerifyVector(target_ids()) &&
+           verifier.EndTable();
+  }
+  TargetChoiceT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(TargetChoiceT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<TargetChoice> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TargetChoiceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct TargetChoiceBuilder {
+  typedef TargetChoice Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_target_set(int32_t target_set) {
+    fbb_.AddElement<int32_t>(TargetChoice::VT_TARGET_SET, target_set, 0);
+  }
+  void add_target_ids(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> target_ids) {
+    fbb_.AddOffset(TargetChoice::VT_TARGET_IDS, target_ids);
+  }
+  explicit TargetChoiceBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<TargetChoice> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<TargetChoice>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<TargetChoice> CreateTargetChoice(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int32_t target_set = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> target_ids = 0) {
+  TargetChoiceBuilder builder_(_fbb);
+  builder_.add_target_ids(target_ids);
+  builder_.add_target_set(target_set);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<TargetChoice> CreateTargetChoiceDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int32_t target_set = 0,
+    const std::vector<int32_t> *target_ids = nullptr) {
+  auto target_ids__ = target_ids ? _fbb.CreateVector<int32_t>(*target_ids) : 0;
+  return Haste::Protocol::CreateTargetChoice(
+      _fbb,
+      target_set,
+      target_ids__);
+}
+
+::flatbuffers::Offset<TargetChoice> CreateTargetChoice(::flatbuffers::FlatBufferBuilder &_fbb, const TargetChoiceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct CommandRefusedT : public ::flatbuffers::NativeTable {
+  typedef CommandRefused TableType;
+  std::string reason{};
+};
+
+struct CommandRefused FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef CommandRefusedT NativeTableType;
+  typedef CommandRefusedBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_REASON = 4
+  };
+  const ::flatbuffers::String *reason() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_REASON);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_REASON) &&
+           verifier.VerifyString(reason()) &&
+           verifier.EndTable();
+  }
+  CommandRefusedT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(CommandRefusedT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<CommandRefused> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CommandRefusedT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct CommandRefusedBuilder {
+  typedef CommandRefused Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_reason(::flatbuffers::Offset<::flatbuffers::String> reason) {
+    fbb_.AddOffset(CommandRefused::VT_REASON, reason);
+  }
+  explicit CommandRefusedBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<CommandRefused> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<CommandRefused>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<CommandRefused> CreateCommandRefused(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> reason = 0) {
+  CommandRefusedBuilder builder_(_fbb);
+  builder_.add_reason(reason);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<CommandRefused> CreateCommandRefusedDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *reason = nullptr) {
+  auto reason__ = reason ? _fbb.CreateString(reason) : 0;
+  return Haste::Protocol::CreateCommandRefused(
+      _fbb,
+      reason__);
+}
+
+::flatbuffers::Offset<CommandRefused> CreateCommandRefused(::flatbuffers::FlatBufferBuilder &_fbb, const CommandRefusedT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct EnvelopeT : public ::flatbuffers::NativeTable {
   typedef Envelope TableType;
   Haste::Protocol::MessageUnion message{};
@@ -2003,6 +2541,12 @@ struct Envelope FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const Haste::Protocol::Update *message_as_Update() const {
     return message_type() == Haste::Protocol::Message::Update ? static_cast<const Haste::Protocol::Update *>(message()) : nullptr;
   }
+  const Haste::Protocol::Command *message_as_Command() const {
+    return message_type() == Haste::Protocol::Message::Command ? static_cast<const Haste::Protocol::Command *>(message()) : nullptr;
+  }
+  const Haste::Protocol::CommandRefused *message_as_CommandRefused() const {
+    return message_type() == Haste::Protocol::Message::CommandRefused ? static_cast<const Haste::Protocol::CommandRefused *>(message()) : nullptr;
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_MESSAGE_TYPE, 1) &&
@@ -2021,6 +2565,14 @@ template<> inline const Haste::Protocol::Hello *Envelope::message_as<Haste::Prot
 
 template<> inline const Haste::Protocol::Update *Envelope::message_as<Haste::Protocol::Update>() const {
   return message_as_Update();
+}
+
+template<> inline const Haste::Protocol::Command *Envelope::message_as<Haste::Protocol::Command>() const {
+  return message_as_Command();
+}
+
+template<> inline const Haste::Protocol::CommandRefused *Envelope::message_as<Haste::Protocol::CommandRefused>() const {
+  return message_as_CommandRefused();
 }
 
 struct EnvelopeBuilder {
@@ -2090,9 +2642,16 @@ inline ActionT::ActionT(const ActionT &o)
       : id(o.id),
         name(o.name),
         is_default(o.is_default),
-        is_mana(o.is_mana) {
+        is_mana(o.is_mana),
+        mode_minimum(o.mode_minimum),
+        mode_maximum(o.mode_maximum),
+        choices(o.choices),
+        confirm_text(o.confirm_text),
+        must_use_mtgo(o.must_use_mtgo) {
   target_sets.reserve(o.target_sets.size());
   for (const auto &target_sets_ : o.target_sets) { target_sets.emplace_back((target_sets_) ? new Haste::Protocol::TargetSetT(*target_sets_) : nullptr); }
+  modes.reserve(o.modes.size());
+  for (const auto &modes_ : o.modes) { modes.emplace_back((modes_) ? new Haste::Protocol::ModeT(*modes_) : nullptr); }
 }
 
 inline ActionT &ActionT::operator=(ActionT o) FLATBUFFERS_NOEXCEPT {
@@ -2101,6 +2660,12 @@ inline ActionT &ActionT::operator=(ActionT o) FLATBUFFERS_NOEXCEPT {
   std::swap(is_default, o.is_default);
   std::swap(is_mana, o.is_mana);
   std::swap(target_sets, o.target_sets);
+  std::swap(modes, o.modes);
+  std::swap(mode_minimum, o.mode_minimum);
+  std::swap(mode_maximum, o.mode_maximum);
+  std::swap(choices, o.choices);
+  std::swap(confirm_text, o.confirm_text);
+  std::swap(must_use_mtgo, o.must_use_mtgo);
   return *this;
 }
 
@@ -2118,6 +2683,12 @@ inline void Action::UnPackTo(ActionT *_o, const ::flatbuffers::resolver_function
   { auto _e = is_default(); _o->is_default = _e; }
   { auto _e = is_mana(); _o->is_mana = _e; }
   { auto _e = target_sets(); if (_e) { _o->target_sets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->target_sets[_i]) { _e->Get(_i)->UnPackTo(_o->target_sets[_i].get(), _resolver); } else { _o->target_sets[_i] = std::unique_ptr<Haste::Protocol::TargetSetT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->target_sets.resize(0); } }
+  { auto _e = modes(); if (_e) { _o->modes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->modes[_i]) { _e->Get(_i)->UnPackTo(_o->modes[_i].get(), _resolver); } else { _o->modes[_i] = std::unique_ptr<Haste::Protocol::ModeT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->modes.resize(0); } }
+  { auto _e = mode_minimum(); _o->mode_minimum = _e; }
+  { auto _e = mode_maximum(); _o->mode_maximum = _e; }
+  { auto _e = choices(); if (_e) { _o->choices.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->choices[_i] = _e->Get(_i)->str(); } } else { _o->choices.resize(0); } }
+  { auto _e = confirm_text(); if (_e) _o->confirm_text = _e->str(); }
+  { auto _e = must_use_mtgo(); _o->must_use_mtgo = _e; }
 }
 
 inline ::flatbuffers::Offset<Action> Action::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ActionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2133,13 +2704,54 @@ inline ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuild
   auto _is_default = _o->is_default;
   auto _is_mana = _o->is_mana;
   auto _target_sets = _o->target_sets.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::TargetSet>> (_o->target_sets.size(), [](size_t i, _VectorArgs *__va) { return CreateTargetSet(*__va->__fbb, __va->__o->target_sets[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _modes = _o->modes.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Mode>> (_o->modes.size(), [](size_t i, _VectorArgs *__va) { return CreateMode(*__va->__fbb, __va->__o->modes[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _mode_minimum = _o->mode_minimum;
+  auto _mode_maximum = _o->mode_maximum;
+  auto _choices = _o->choices.size() ? _fbb.CreateVectorOfStrings(_o->choices) : 0;
+  auto _confirm_text = _o->confirm_text.empty() ? 0 : _fbb.CreateString(_o->confirm_text);
+  auto _must_use_mtgo = _o->must_use_mtgo;
   return Haste::Protocol::CreateAction(
       _fbb,
       _id,
       _name,
       _is_default,
       _is_mana,
-      _target_sets);
+      _target_sets,
+      _modes,
+      _mode_minimum,
+      _mode_maximum,
+      _choices,
+      _confirm_text,
+      _must_use_mtgo);
+}
+
+inline ModeT *Mode::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<ModeT>(new ModeT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Mode::UnPackTo(ModeT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = index(); _o->index = _e; }
+  { auto _e = text(); if (_e) _o->text = _e->str(); }
+}
+
+inline ::flatbuffers::Offset<Mode> Mode::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ModeT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateMode(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Mode> CreateMode(::flatbuffers::FlatBufferBuilder &_fbb, const ModeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ModeT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _index = _o->index;
+  auto _text = _o->text.empty() ? 0 : _fbb.CreateString(_o->text);
+  return Haste::Protocol::CreateMode(
+      _fbb,
+      _index,
+      _text);
 }
 
 inline TargetSetT *TargetSet::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -2155,6 +2767,10 @@ inline void TargetSet::UnPackTo(TargetSetT *_o, const ::flatbuffers::resolver_fu
   { auto _e = minimum(); _o->minimum = _e; }
   { auto _e = maximum(); _o->maximum = _e; }
   { auto _e = legal_target_ids(); if (_e) { _o->legal_target_ids.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->legal_target_ids[_i] = _e->Get(_i); } } else { _o->legal_target_ids.resize(0); } }
+  { auto _e = mode(); _o->mode = _e; }
+  { auto _e = is_distributed(); _o->is_distributed = _e; }
+  { auto _e = total_to_assign(); _o->total_to_assign = _e; }
+  { auto _e = must_assign_all(); _o->must_assign_all = _e; }
 }
 
 inline ::flatbuffers::Offset<TargetSet> TargetSet::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TargetSetT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2169,12 +2785,20 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSet(::flatbuffers::FlatBuffe
   auto _minimum = _o->minimum;
   auto _maximum = _o->maximum;
   auto _legal_target_ids = _o->legal_target_ids.size() ? _fbb.CreateVector(_o->legal_target_ids) : 0;
+  auto _mode = _o->mode;
+  auto _is_distributed = _o->is_distributed;
+  auto _total_to_assign = _o->total_to_assign;
+  auto _must_assign_all = _o->must_assign_all;
   return Haste::Protocol::CreateTargetSet(
       _fbb,
       _text,
       _minimum,
       _maximum,
-      _legal_target_ids);
+      _legal_target_ids,
+      _mode,
+      _is_distributed,
+      _total_to_assign,
+      _must_assign_all);
 }
 
 inline PromptT::PromptT(const PromptT &o)
@@ -2701,6 +3325,122 @@ inline ::flatbuffers::Offset<Update> CreateUpdate(::flatbuffers::FlatBufferBuild
       _removed_card_ids);
 }
 
+inline CommandT::CommandT(const CommandT &o)
+      : sequence(o.sequence),
+        card_id(o.card_id),
+        action_id(o.action_id),
+        choice(o.choice),
+        modes(o.modes) {
+  targets.reserve(o.targets.size());
+  for (const auto &targets_ : o.targets) { targets.emplace_back((targets_) ? new Haste::Protocol::TargetChoiceT(*targets_) : nullptr); }
+}
+
+inline CommandT &CommandT::operator=(CommandT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(sequence, o.sequence);
+  std::swap(card_id, o.card_id);
+  std::swap(action_id, o.action_id);
+  std::swap(choice, o.choice);
+  std::swap(modes, o.modes);
+  std::swap(targets, o.targets);
+  return *this;
+}
+
+inline CommandT *Command::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<CommandT>(new CommandT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Command::UnPackTo(CommandT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = sequence(); _o->sequence = _e; }
+  { auto _e = card_id(); _o->card_id = _e; }
+  { auto _e = action_id(); _o->action_id = _e; }
+  { auto _e = choice(); _o->choice = _e; }
+  { auto _e = modes(); if (_e) { _o->modes.resize(_e->size()); std::copy(_e->begin(), _e->end(), _o->modes.begin()); } }
+  { auto _e = targets(); if (_e) { _o->targets.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->targets[_i]) { _e->Get(_i)->UnPackTo(_o->targets[_i].get(), _resolver); } else { _o->targets[_i] = std::unique_ptr<Haste::Protocol::TargetChoiceT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->targets.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<Command> Command::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CommandT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateCommand(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Command> CreateCommand(::flatbuffers::FlatBufferBuilder &_fbb, const CommandT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CommandT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _sequence = _o->sequence;
+  auto _card_id = _o->card_id;
+  auto _action_id = _o->action_id;
+  auto _choice = _o->choice;
+  auto _modes = _o->modes.size() ? _fbb.CreateVector(_o->modes) : 0;
+  auto _targets = _o->targets.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>> (_o->targets.size(), [](size_t i, _VectorArgs *__va) { return CreateTargetChoice(*__va->__fbb, __va->__o->targets[i].get(), __va->__rehasher); }, &_va ) : 0;
+  return Haste::Protocol::CreateCommand(
+      _fbb,
+      _sequence,
+      _card_id,
+      _action_id,
+      _choice,
+      _modes,
+      _targets);
+}
+
+inline TargetChoiceT *TargetChoice::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<TargetChoiceT>(new TargetChoiceT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void TargetChoice::UnPackTo(TargetChoiceT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = target_set(); _o->target_set = _e; }
+  { auto _e = target_ids(); if (_e) { _o->target_ids.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->target_ids[_i] = _e->Get(_i); } } else { _o->target_ids.resize(0); } }
+}
+
+inline ::flatbuffers::Offset<TargetChoice> TargetChoice::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TargetChoiceT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateTargetChoice(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<TargetChoice> CreateTargetChoice(::flatbuffers::FlatBufferBuilder &_fbb, const TargetChoiceT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const TargetChoiceT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _target_set = _o->target_set;
+  auto _target_ids = _o->target_ids.size() ? _fbb.CreateVector(_o->target_ids) : 0;
+  return Haste::Protocol::CreateTargetChoice(
+      _fbb,
+      _target_set,
+      _target_ids);
+}
+
+inline CommandRefusedT *CommandRefused::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<CommandRefusedT>(new CommandRefusedT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void CommandRefused::UnPackTo(CommandRefusedT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = reason(); if (_e) _o->reason = _e->str(); }
+}
+
+inline ::flatbuffers::Offset<CommandRefused> CommandRefused::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CommandRefusedT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateCommandRefused(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<CommandRefused> CreateCommandRefused(::flatbuffers::FlatBufferBuilder &_fbb, const CommandRefusedT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CommandRefusedT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _reason = _o->reason.empty() ? 0 : _fbb.CreateString(_o->reason);
+  return Haste::Protocol::CreateCommandRefused(
+      _fbb,
+      _reason);
+}
+
 inline EnvelopeT *Envelope::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
   auto _o = std::unique_ptr<EnvelopeT>(new EnvelopeT());
   UnPackTo(_o.get(), _resolver);
@@ -2743,6 +3483,14 @@ inline bool VerifyMessage(::flatbuffers::Verifier &verifier, const void *obj, Me
       auto ptr = reinterpret_cast<const Haste::Protocol::Update *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case Message::Command: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::Command *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case Message::CommandRefused: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::CommandRefused *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -2770,6 +3518,14 @@ inline void *MessageUnion::UnPack(const void *obj, Message type, const ::flatbuf
       auto ptr = reinterpret_cast<const Haste::Protocol::Update *>(obj);
       return ptr->UnPack(resolver);
     }
+    case Message::Command: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::Command *>(obj);
+      return ptr->UnPack(resolver);
+    }
+    case Message::CommandRefused: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::CommandRefused *>(obj);
+      return ptr->UnPack(resolver);
+    }
     default: return nullptr;
   }
 }
@@ -2785,6 +3541,14 @@ inline ::flatbuffers::Offset<void> MessageUnion::Pack(::flatbuffers::FlatBufferB
       auto ptr = reinterpret_cast<const Haste::Protocol::UpdateT *>(value);
       return CreateUpdate(_fbb, ptr, _rehasher).Union();
     }
+    case Message::Command: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::CommandT *>(value);
+      return CreateCommand(_fbb, ptr, _rehasher).Union();
+    }
+    case Message::CommandRefused: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(value);
+      return CreateCommandRefused(_fbb, ptr, _rehasher).Union();
+    }
     default: return 0;
   }
 }
@@ -2797,6 +3561,14 @@ inline MessageUnion::MessageUnion(const MessageUnion &u) : type(u.type), value(n
     }
     case Message::Update: {
       value = new Haste::Protocol::UpdateT(*reinterpret_cast<Haste::Protocol::UpdateT *>(u.value));
+      break;
+    }
+    case Message::Command: {
+      value = new Haste::Protocol::CommandT(*reinterpret_cast<Haste::Protocol::CommandT *>(u.value));
+      break;
+    }
+    case Message::CommandRefused: {
+      value = new Haste::Protocol::CommandRefusedT(*reinterpret_cast<Haste::Protocol::CommandRefusedT *>(u.value));
       break;
     }
     default:
@@ -2813,6 +3585,16 @@ inline void MessageUnion::Reset() {
     }
     case Message::Update: {
       auto ptr = reinterpret_cast<Haste::Protocol::UpdateT *>(value);
+      delete ptr;
+      break;
+    }
+    case Message::Command: {
+      auto ptr = reinterpret_cast<Haste::Protocol::CommandT *>(value);
+      delete ptr;
+      break;
+    }
+    case Message::CommandRefused: {
+      auto ptr = reinterpret_cast<Haste::Protocol::CommandRefusedT *>(value);
       delete ptr;
       break;
     }
