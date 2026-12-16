@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "haste_library_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+
+linux.x86_64 = "res://bin/haste.so"
+windows.x86_64 = "res://bin/haste.dll"

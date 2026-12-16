@@ -1,0 +1,15 @@
+build/
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+
+# Godot
+.godot/
+client/godot/project/bin/
+
+# WotC assemblies and art never enter this repository
+external/
+*.dll

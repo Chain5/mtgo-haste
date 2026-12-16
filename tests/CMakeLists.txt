@@ -1,0 +1,11 @@
+add_executable(haste_core_tests core/core_tests.cpp)
+target_link_libraries(haste_core_tests PRIVATE haste_core haste_warnings)
+add_test(NAME core COMMAND haste_core_tests)
+
+# C# writes the frames with the agent's own code, C++ reads them back.
+set(fixture ${CMAKE_CURRENT_BINARY_DIR}/from-csharp.frames)
+add_test(NAME write_csharp_fixture
+  COMMAND dotnet run --project ${CMAKE_CURRENT_SOURCE_DIR}/protocol-fixture -- ${fixture})
+add_test(NAME read_csharp_fixture COMMAND haste_core_tests ${fixture})
+set_tests_properties(write_csharp_fixture PROPERTIES FIXTURES_SETUP csharp_frames)
+set_tests_properties(read_csharp_fixture PROPERTIES FIXTURES_REQUIRED csharp_frames)

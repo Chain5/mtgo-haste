@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The agent's own writer, compiled here because net472 does not run on Linux. -->
+    <Compile Include="../../agent/ProtocolWriter.cs" Link="ProtocolWriter.cs" />
+    <Compile Include="../../protocol/generated/csharp/*.cs" LinkBase="Protocol" />
+  </ItemGroup>
+
+</Project>

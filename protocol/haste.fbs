@@ -1,0 +1,59 @@
+// The only definition of what travels between the agent and the client.
+// After editing it, run scripts/generate-protocol.sh and commit the generated code.
+//
+// On the pipe, every message is a frame: uint32 little-endian length, then one Envelope.
+
+namespace Haste.Protocol;
+
+// Bump on any change an older client or agent cannot read.
+enum ProtocolVersion : ushort { Current = 1 }
+
+enum Zone : ubyte { Unknown = 0, Library, Hand, Battlefield, Graveyard, Exile, Stack, Command }
+
+table Hello {
+  protocol_version: ushort;
+  mtgo_version: string;
+}
+
+table Player {
+  id: uint;
+  name: string;
+  life: int;
+}
+
+// Ids are assigned by the agent and stay the same for the whole game.
+// A card the player cannot see has no catalog_id (0) and no name.
+table Card {
+  id: uint;
+  catalog_id: uint;
+  name: string;
+  owner_id: uint;
+  zone: Zone;
+}
+
+// The whole table. `sequence` is the last delta it already includes.
+table Snapshot {
+  sequence: ulong;
+  players: [Player];
+  cards: [Card];
+}
+
+// Adds the card, or replaces what was known about it (moved, revealed, hidden).
+table CardChanged { card: Card (required); }
+table LifeChanged { player_id: uint; life: int; }
+
+union Change { CardChanged, LifeChanged }
+
+// Deltas are numbered one by one: a gap means the client must ask for a Snapshot.
+table Delta {
+  sequence: ulong;
+  change: Change (required);
+}
+
+table SnapshotRequest {}
+
+union Message { Hello, Snapshot, Delta, SnapshotRequest }
+
+table Envelope { message: Message (required); }
+
+root_type Envelope;
