@@ -11,57 +11,78 @@ using global::Google.FlatBuffers;
 
 public enum ProtocolVersion : ushort
 {
-  Current = 1,
+  Current = 2,
+};
+
+public enum GameStatus : byte
+{
+  Unknown = 0,
+  NotStarted = 1,
+  Started = 2,
+  Finished = 3,
+};
+
+public enum Phase : byte
+{
+  Unknown = 0,
+  Untap = 1,
+  Upkeep = 2,
+  Draw = 3,
+  PreCombatMain = 4,
+  BeginCombat = 5,
+  DeclareAttackers = 6,
+  DeclareBlockers = 7,
+  CombatDamage = 8,
+  EndOfCombat = 9,
+  PostCombatMain = 10,
+  EndOfTurn = 11,
+  Cleanup = 12,
 };
 
 public enum Zone : byte
 {
   Unknown = 0,
-  Library = 1,
-  Hand = 2,
-  Battlefield = 3,
-  Graveyard = 4,
-  Exile = 5,
-  Stack = 6,
-  Command = 7,
+  Hand = 1,
+  Library = 2,
+  Graveyard = 3,
+  Exile = 4,
+  LocalExileCanBePlayed = 5,
+  OpponentExileCanBePlayed = 6,
+  Battlefield = 7,
+  Stack = 8,
+  Command = 9,
+  Commander = 10,
+  Planar = 11,
+  Effects = 12,
+  LocalTriggers = 13,
+  OpponentTriggers = 14,
+  Aside = 15,
+  Revealed = 16,
+  Pile1 = 17,
+  Pile2 = 18,
+  Pile3 = 19,
+  Sideboard = 20,
+  Mutate = 21,
+  Companion = 22,
 };
 
-public enum Change : byte
+public enum Color : byte
 {
-  NONE = 0,
-  CardChanged = 1,
-  LifeChanged = 2,
+  Unknown = 0,
+  White = 1,
+  Blue = 2,
+  Black = 3,
+  Red = 4,
+  Green = 5,
+  Colorless = 6,
 };
-
-
-
-static public class ChangeVerify
-{
-  static public bool Verify(Google.FlatBuffers.Verifier verifier, byte typeId, uint tablePos)
-  {
-    bool result = true;
-    switch((Change)typeId)
-    {
-      case Change.CardChanged:
-        result = Haste.Protocol.CardChangedVerify.Verify(verifier, tablePos);
-        break;
-      case Change.LifeChanged:
-        result = Haste.Protocol.LifeChangedVerify.Verify(verifier, tablePos);
-        break;
-      default: result = true;
-        break;
-    }
-    return result;
-  }
-}
 
 public enum Message : byte
 {
   NONE = 0,
   Hello = 1,
-  Snapshot = 2,
-  Delta = 3,
-  SnapshotRequest = 4,
+  Update = 2,
+  SnapshotRequest = 3,
 };
 
 
@@ -76,11 +97,8 @@ static public class MessageVerify
       case Message.Hello:
         result = Haste.Protocol.HelloVerify.Verify(verifier, tablePos);
         break;
-      case Message.Snapshot:
-        result = Haste.Protocol.SnapshotVerify.Verify(verifier, tablePos);
-        break;
-      case Message.Delta:
-        result = Haste.Protocol.DeltaVerify.Verify(verifier, tablePos);
+      case Message.Update:
+        result = Haste.Protocol.UpdateVerify.Verify(verifier, tablePos);
         break;
       case Message.SnapshotRequest:
         result = Haste.Protocol.SnapshotRequestVerify.Verify(verifier, tablePos);
@@ -140,6 +158,340 @@ static public class HelloVerify
       && verifier.VerifyTableEnd(tablePos);
   }
 }
+public struct Action : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static Action GetRootAsAction(ByteBuffer _bb) { return GetRootAsAction(_bb, new Action()); }
+  public static Action GetRootAsAction(ByteBuffer _bb, Action obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public Action __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public uint Id { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetUint(o + __p.bb_pos) : (uint)0; } }
+  public string Name { get { int o = __p.__offset(6); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetNameBytes() { return __p.__vector_as_span<byte>(6, 1); }
+#else
+  public ArraySegment<byte>? GetNameBytes() { return __p.__vector_as_arraysegment(6); }
+#endif
+  public byte[] GetNameArray() { return __p.__vector_as_array<byte>(6); }
+  public bool IsDefault { get { int o = __p.__offset(8); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public bool IsMana { get { int o = __p.__offset(10); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public Haste.Protocol.TargetSet? TargetSets(int j) { int o = __p.__offset(12); return o != 0 ? (Haste.Protocol.TargetSet?)(new Haste.Protocol.TargetSet()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int TargetSetsLength { get { int o = __p.__offset(12); return o != 0 ? __p.__vector_len(o) : 0; } }
+
+  public static Offset<Haste.Protocol.Action> CreateAction(FlatBufferBuilder builder,
+      uint id = 0,
+      StringOffset nameOffset = default(StringOffset),
+      bool is_default = false,
+      bool is_mana = false,
+      VectorOffset target_setsOffset = default(VectorOffset)) {
+    builder.StartTable(5);
+    Action.AddTargetSets(builder, target_setsOffset);
+    Action.AddName(builder, nameOffset);
+    Action.AddId(builder, id);
+    Action.AddIsMana(builder, is_mana);
+    Action.AddIsDefault(builder, is_default);
+    return Action.EndAction(builder);
+  }
+
+  public static void StartAction(FlatBufferBuilder builder) { builder.StartTable(5); }
+  public static void AddId(FlatBufferBuilder builder, uint id) { builder.AddUint(0, id, 0); }
+  public static void AddName(FlatBufferBuilder builder, StringOffset nameOffset) { builder.AddOffset(1, nameOffset.Value, 0); }
+  public static void AddIsDefault(FlatBufferBuilder builder, bool isDefault) { builder.AddBool(2, isDefault, false); }
+  public static void AddIsMana(FlatBufferBuilder builder, bool isMana) { builder.AddBool(3, isMana, false); }
+  public static void AddTargetSets(FlatBufferBuilder builder, VectorOffset targetSetsOffset) { builder.AddOffset(4, targetSetsOffset.Value, 0); }
+  public static VectorOffset CreateTargetSetsVector(FlatBufferBuilder builder, Offset<Haste.Protocol.TargetSet>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreateTargetSetsVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.TargetSet>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateTargetSetsVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.TargetSet>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateTargetSetsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.TargetSet>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartTargetSetsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static Offset<Haste.Protocol.Action> EndAction(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.Action>(o);
+  }
+}
+
+
+static public class ActionVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyField(tablePos, 4 /*Id*/, 4 /*uint*/, 4, false)
+      && verifier.VerifyString(tablePos, 6 /*Name*/, false)
+      && verifier.VerifyField(tablePos, 8 /*IsDefault*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 10 /*IsMana*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyVectorOfTables(tablePos, 12 /*TargetSets*/, Haste.Protocol.TargetSetVerify.Verify, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
+public struct TargetSet : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static TargetSet GetRootAsTargetSet(ByteBuffer _bb) { return GetRootAsTargetSet(_bb, new TargetSet()); }
+  public static TargetSet GetRootAsTargetSet(ByteBuffer _bb, TargetSet obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public TargetSet __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public string Text { get { int o = __p.__offset(4); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetTextBytes() { return __p.__vector_as_span<byte>(4, 1); }
+#else
+  public ArraySegment<byte>? GetTextBytes() { return __p.__vector_as_arraysegment(4); }
+#endif
+  public byte[] GetTextArray() { return __p.__vector_as_array<byte>(4); }
+  public int Minimum { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Maximum { get { int o = __p.__offset(8); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int LegalTargetIds(int j) { int o = __p.__offset(10); return o != 0 ? __p.bb.GetInt(__p.__vector(o) + j * 4) : (int)0; }
+  public int LegalTargetIdsLength { get { int o = __p.__offset(10); return o != 0 ? __p.__vector_len(o) : 0; } }
+#if ENABLE_SPAN_T
+  public Span<int> GetLegalTargetIdsBytes() { return __p.__vector_as_span<int>(10, 4); }
+#else
+  public ArraySegment<byte>? GetLegalTargetIdsBytes() { return __p.__vector_as_arraysegment(10); }
+#endif
+  public int[] GetLegalTargetIdsArray() { return __p.__vector_as_array<int>(10); }
+
+  public static Offset<Haste.Protocol.TargetSet> CreateTargetSet(FlatBufferBuilder builder,
+      StringOffset textOffset = default(StringOffset),
+      int minimum = 0,
+      int maximum = 0,
+      VectorOffset legal_target_idsOffset = default(VectorOffset)) {
+    builder.StartTable(4);
+    TargetSet.AddLegalTargetIds(builder, legal_target_idsOffset);
+    TargetSet.AddMaximum(builder, maximum);
+    TargetSet.AddMinimum(builder, minimum);
+    TargetSet.AddText(builder, textOffset);
+    return TargetSet.EndTargetSet(builder);
+  }
+
+  public static void StartTargetSet(FlatBufferBuilder builder) { builder.StartTable(4); }
+  public static void AddText(FlatBufferBuilder builder, StringOffset textOffset) { builder.AddOffset(0, textOffset.Value, 0); }
+  public static void AddMinimum(FlatBufferBuilder builder, int minimum) { builder.AddInt(1, minimum, 0); }
+  public static void AddMaximum(FlatBufferBuilder builder, int maximum) { builder.AddInt(2, maximum, 0); }
+  public static void AddLegalTargetIds(FlatBufferBuilder builder, VectorOffset legalTargetIdsOffset) { builder.AddOffset(3, legalTargetIdsOffset.Value, 0); }
+  public static VectorOffset CreateLegalTargetIdsVector(FlatBufferBuilder builder, int[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddInt(data[i]); return builder.EndVector(); }
+  public static VectorOffset CreateLegalTargetIdsVectorBlock(FlatBufferBuilder builder, int[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateLegalTargetIdsVectorBlock(FlatBufferBuilder builder, ArraySegment<int> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateLegalTargetIdsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<int>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartLegalTargetIdsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static Offset<Haste.Protocol.TargetSet> EndTargetSet(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.TargetSet>(o);
+  }
+}
+
+
+static public class TargetSetVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyString(tablePos, 4 /*Text*/, false)
+      && verifier.VerifyField(tablePos, 6 /*Minimum*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 8 /*Maximum*/, 4 /*int*/, 4, false)
+      && verifier.VerifyVectorOfData(tablePos, 10 /*LegalTargetIds*/, 4 /*int*/, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
+public struct Prompt : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static Prompt GetRootAsPrompt(ByteBuffer _bb) { return GetRootAsPrompt(_bb, new Prompt()); }
+  public static Prompt GetRootAsPrompt(ByteBuffer _bb, Prompt obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public Prompt __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public string Text { get { int o = __p.__offset(4); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetTextBytes() { return __p.__vector_as_span<byte>(4, 1); }
+#else
+  public ArraySegment<byte>? GetTextBytes() { return __p.__vector_as_arraysegment(4); }
+#endif
+  public byte[] GetTextArray() { return __p.__vector_as_array<byte>(4); }
+  public bool IsMulligan { get { int o = __p.__offset(6); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public Haste.Protocol.Action? Options(int j) { int o = __p.__offset(8); return o != 0 ? (Haste.Protocol.Action?)(new Haste.Protocol.Action()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int OptionsLength { get { int o = __p.__offset(8); return o != 0 ? __p.__vector_len(o) : 0; } }
+
+  public static Offset<Haste.Protocol.Prompt> CreatePrompt(FlatBufferBuilder builder,
+      StringOffset textOffset = default(StringOffset),
+      bool is_mulligan = false,
+      VectorOffset optionsOffset = default(VectorOffset)) {
+    builder.StartTable(3);
+    Prompt.AddOptions(builder, optionsOffset);
+    Prompt.AddText(builder, textOffset);
+    Prompt.AddIsMulligan(builder, is_mulligan);
+    return Prompt.EndPrompt(builder);
+  }
+
+  public static void StartPrompt(FlatBufferBuilder builder) { builder.StartTable(3); }
+  public static void AddText(FlatBufferBuilder builder, StringOffset textOffset) { builder.AddOffset(0, textOffset.Value, 0); }
+  public static void AddIsMulligan(FlatBufferBuilder builder, bool isMulligan) { builder.AddBool(1, isMulligan, false); }
+  public static void AddOptions(FlatBufferBuilder builder, VectorOffset optionsOffset) { builder.AddOffset(2, optionsOffset.Value, 0); }
+  public static VectorOffset CreateOptionsVector(FlatBufferBuilder builder, Offset<Haste.Protocol.Action>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreateOptionsVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.Action>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateOptionsVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.Action>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateOptionsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.Action>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartOptionsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static Offset<Haste.Protocol.Prompt> EndPrompt(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.Prompt>(o);
+  }
+}
+
+
+static public class PromptVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyString(tablePos, 4 /*Text*/, false)
+      && verifier.VerifyField(tablePos, 6 /*IsMulligan*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyVectorOfTables(tablePos, 8 /*Options*/, Haste.Protocol.ActionVerify.Verify, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
+public struct GameInfo : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static GameInfo GetRootAsGameInfo(ByteBuffer _bb) { return GetRootAsGameInfo(_bb, new GameInfo()); }
+  public static GameInfo GetRootAsGameInfo(ByteBuffer _bb, GameInfo obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public GameInfo __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public int GameId { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public Haste.Protocol.GameStatus Status { get { int o = __p.__offset(6); return o != 0 ? (Haste.Protocol.GameStatus)__p.bb.Get(o + __p.bb_pos) : Haste.Protocol.GameStatus.Unknown; } }
+  public bool IsReplay { get { int o = __p.__offset(8); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public int Turn { get { int o = __p.__offset(10); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public Haste.Protocol.Phase Phase { get { int o = __p.__offset(12); return o != 0 ? (Haste.Protocol.Phase)__p.bb.Get(o + __p.bb_pos) : Haste.Protocol.Phase.Unknown; } }
+  public byte ActiveSeat { get { int o = __p.__offset(14); return o != 0 ? __p.bb.Get(o + __p.bb_pos) : (byte)0; } }
+  public byte PrioritySeat { get { int o = __p.__offset(16); return o != 0 ? __p.bb.Get(o + __p.bb_pos) : (byte)0; } }
+  public byte ClockSeat { get { int o = __p.__offset(18); return o != 0 ? __p.bb.Get(o + __p.bb_pos) : (byte)0; } }
+  public byte WinnerSeats(int j) { int o = __p.__offset(20); return o != 0 ? __p.bb.Get(__p.__vector(o) + j * 1) : (byte)0; }
+  public int WinnerSeatsLength { get { int o = __p.__offset(20); return o != 0 ? __p.__vector_len(o) : 0; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetWinnerSeatsBytes() { return __p.__vector_as_span<byte>(20, 1); }
+#else
+  public ArraySegment<byte>? GetWinnerSeatsBytes() { return __p.__vector_as_arraysegment(20); }
+#endif
+  public byte[] GetWinnerSeatsArray() { return __p.__vector_as_array<byte>(20); }
+  public Haste.Protocol.Prompt? Prompt { get { int o = __p.__offset(22); return o != 0 ? (Haste.Protocol.Prompt?)(new Haste.Protocol.Prompt()).__assign(__p.__indirect(o + __p.bb_pos), __p.bb) : null; } }
+
+  public static Offset<Haste.Protocol.GameInfo> CreateGameInfo(FlatBufferBuilder builder,
+      int game_id = 0,
+      Haste.Protocol.GameStatus status = Haste.Protocol.GameStatus.Unknown,
+      bool is_replay = false,
+      int turn = 0,
+      Haste.Protocol.Phase phase = Haste.Protocol.Phase.Unknown,
+      byte active_seat = 0,
+      byte priority_seat = 0,
+      byte clock_seat = 0,
+      VectorOffset winner_seatsOffset = default(VectorOffset),
+      Offset<Haste.Protocol.Prompt> promptOffset = default(Offset<Haste.Protocol.Prompt>)) {
+    builder.StartTable(10);
+    GameInfo.AddPrompt(builder, promptOffset);
+    GameInfo.AddWinnerSeats(builder, winner_seatsOffset);
+    GameInfo.AddTurn(builder, turn);
+    GameInfo.AddGameId(builder, game_id);
+    GameInfo.AddClockSeat(builder, clock_seat);
+    GameInfo.AddPrioritySeat(builder, priority_seat);
+    GameInfo.AddActiveSeat(builder, active_seat);
+    GameInfo.AddPhase(builder, phase);
+    GameInfo.AddIsReplay(builder, is_replay);
+    GameInfo.AddStatus(builder, status);
+    return GameInfo.EndGameInfo(builder);
+  }
+
+  public static void StartGameInfo(FlatBufferBuilder builder) { builder.StartTable(10); }
+  public static void AddGameId(FlatBufferBuilder builder, int gameId) { builder.AddInt(0, gameId, 0); }
+  public static void AddStatus(FlatBufferBuilder builder, Haste.Protocol.GameStatus status) { builder.AddByte(1, (byte)status, 0); }
+  public static void AddIsReplay(FlatBufferBuilder builder, bool isReplay) { builder.AddBool(2, isReplay, false); }
+  public static void AddTurn(FlatBufferBuilder builder, int turn) { builder.AddInt(3, turn, 0); }
+  public static void AddPhase(FlatBufferBuilder builder, Haste.Protocol.Phase phase) { builder.AddByte(4, (byte)phase, 0); }
+  public static void AddActiveSeat(FlatBufferBuilder builder, byte activeSeat) { builder.AddByte(5, activeSeat, 0); }
+  public static void AddPrioritySeat(FlatBufferBuilder builder, byte prioritySeat) { builder.AddByte(6, prioritySeat, 0); }
+  public static void AddClockSeat(FlatBufferBuilder builder, byte clockSeat) { builder.AddByte(7, clockSeat, 0); }
+  public static void AddWinnerSeats(FlatBufferBuilder builder, VectorOffset winnerSeatsOffset) { builder.AddOffset(8, winnerSeatsOffset.Value, 0); }
+  public static VectorOffset CreateWinnerSeatsVector(FlatBufferBuilder builder, byte[] data) { builder.StartVector(1, data.Length, 1); for (int i = data.Length - 1; i >= 0; i--) builder.AddByte(data[i]); return builder.EndVector(); }
+  public static VectorOffset CreateWinnerSeatsVectorBlock(FlatBufferBuilder builder, byte[] data) { builder.StartVector(1, data.Length, 1); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateWinnerSeatsVectorBlock(FlatBufferBuilder builder, ArraySegment<byte> data) { builder.StartVector(1, data.Count, 1); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateWinnerSeatsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<byte>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartWinnerSeatsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(1, numElems, 1); }
+  public static void AddPrompt(FlatBufferBuilder builder, Offset<Haste.Protocol.Prompt> promptOffset) { builder.AddOffset(9, promptOffset.Value, 0); }
+  public static Offset<Haste.Protocol.GameInfo> EndGameInfo(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.GameInfo>(o);
+  }
+}
+
+
+static public class GameInfoVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyField(tablePos, 4 /*GameId*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 6 /*Status*/, 1 /*Haste.Protocol.GameStatus*/, 1, false)
+      && verifier.VerifyField(tablePos, 8 /*IsReplay*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 10 /*Turn*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 12 /*Phase*/, 1 /*Haste.Protocol.Phase*/, 1, false)
+      && verifier.VerifyField(tablePos, 14 /*ActiveSeat*/, 1 /*byte*/, 1, false)
+      && verifier.VerifyField(tablePos, 16 /*PrioritySeat*/, 1 /*byte*/, 1, false)
+      && verifier.VerifyField(tablePos, 18 /*ClockSeat*/, 1 /*byte*/, 1, false)
+      && verifier.VerifyVectorOfData(tablePos, 20 /*WinnerSeats*/, 1 /*byte*/, false)
+      && verifier.VerifyTable(tablePos, 22 /*Prompt*/, Haste.Protocol.PromptVerify.Verify, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
+public struct Mana : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static Mana GetRootAsMana(ByteBuffer _bb) { return GetRootAsMana(_bb, new Mana()); }
+  public static Mana GetRootAsMana(ByteBuffer _bb, Mana obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public Mana __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public Haste.Protocol.Color Color { get { int o = __p.__offset(4); return o != 0 ? (Haste.Protocol.Color)__p.bb.Get(o + __p.bb_pos) : Haste.Protocol.Color.Unknown; } }
+  public int Amount { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+
+  public static Offset<Haste.Protocol.Mana> CreateMana(FlatBufferBuilder builder,
+      Haste.Protocol.Color color = Haste.Protocol.Color.Unknown,
+      int amount = 0) {
+    builder.StartTable(2);
+    Mana.AddAmount(builder, amount);
+    Mana.AddColor(builder, color);
+    return Mana.EndMana(builder);
+  }
+
+  public static void StartMana(FlatBufferBuilder builder) { builder.StartTable(2); }
+  public static void AddColor(FlatBufferBuilder builder, Haste.Protocol.Color color) { builder.AddByte(0, (byte)color, 0); }
+  public static void AddAmount(FlatBufferBuilder builder, int amount) { builder.AddInt(1, amount, 0); }
+  public static Offset<Haste.Protocol.Mana> EndMana(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.Mana>(o);
+  }
+}
+
+
+static public class ManaVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyField(tablePos, 4 /*Color*/, 1 /*Haste.Protocol.Color*/, 1, false)
+      && verifier.VerifyField(tablePos, 6 /*Amount*/, 4 /*int*/, 4, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
 public struct Player : IFlatbufferObject
 {
   private Table __p;
@@ -150,34 +502,105 @@ public struct Player : IFlatbufferObject
   public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
   public Player __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
 
-  public uint Id { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetUint(o + __p.bb_pos) : (uint)0; } }
-  public string Name { get { int o = __p.__offset(6); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+  public byte Seat { get { int o = __p.__offset(4); return o != 0 ? __p.bb.Get(o + __p.bb_pos) : (byte)0; } }
+  public int TargetId { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public string Name { get { int o = __p.__offset(8); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
 #if ENABLE_SPAN_T
-  public Span<byte> GetNameBytes() { return __p.__vector_as_span<byte>(6, 1); }
+  public Span<byte> GetNameBytes() { return __p.__vector_as_span<byte>(8, 1); }
 #else
-  public ArraySegment<byte>? GetNameBytes() { return __p.__vector_as_arraysegment(6); }
+  public ArraySegment<byte>? GetNameBytes() { return __p.__vector_as_arraysegment(8); }
 #endif
-  public byte[] GetNameArray() { return __p.__vector_as_array<byte>(6); }
-  public int Life { get { int o = __p.__offset(8); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public byte[] GetNameArray() { return __p.__vector_as_array<byte>(8); }
+  public bool IsLocal { get { int o = __p.__offset(10); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public int Life { get { int o = __p.__offset(12); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int HandCount { get { int o = __p.__offset(14); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int LibraryCount { get { int o = __p.__offset(16); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int GraveyardCount { get { int o = __p.__offset(18); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Poison { get { int o = __p.__offset(20); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Energy { get { int o = __p.__offset(22); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int ClockSeconds { get { int o = __p.__offset(24); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public Haste.Protocol.Mana? Mana(int j) { int o = __p.__offset(26); return o != 0 ? (Haste.Protocol.Mana?)(new Haste.Protocol.Mana()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int ManaLength { get { int o = __p.__offset(26); return o != 0 ? __p.__vector_len(o) : 0; } }
 
   public static Offset<Haste.Protocol.Player> CreatePlayer(FlatBufferBuilder builder,
-      uint id = 0,
+      byte seat = 0,
+      int target_id = 0,
       StringOffset nameOffset = default(StringOffset),
-      int life = 0) {
-    builder.StartTable(3);
+      bool is_local = false,
+      int life = 0,
+      int hand_count = 0,
+      int library_count = 0,
+      int graveyard_count = 0,
+      int poison = 0,
+      int energy = 0,
+      int clock_seconds = 0,
+      VectorOffset manaOffset = default(VectorOffset)) {
+    builder.StartTable(12);
+    Player.AddMana(builder, manaOffset);
+    Player.AddClockSeconds(builder, clock_seconds);
+    Player.AddEnergy(builder, energy);
+    Player.AddPoison(builder, poison);
+    Player.AddGraveyardCount(builder, graveyard_count);
+    Player.AddLibraryCount(builder, library_count);
+    Player.AddHandCount(builder, hand_count);
     Player.AddLife(builder, life);
     Player.AddName(builder, nameOffset);
-    Player.AddId(builder, id);
+    Player.AddTargetId(builder, target_id);
+    Player.AddIsLocal(builder, is_local);
+    Player.AddSeat(builder, seat);
     return Player.EndPlayer(builder);
   }
 
-  public static void StartPlayer(FlatBufferBuilder builder) { builder.StartTable(3); }
-  public static void AddId(FlatBufferBuilder builder, uint id) { builder.AddUint(0, id, 0); }
-  public static void AddName(FlatBufferBuilder builder, StringOffset nameOffset) { builder.AddOffset(1, nameOffset.Value, 0); }
-  public static void AddLife(FlatBufferBuilder builder, int life) { builder.AddInt(2, life, 0); }
+  public static void StartPlayer(FlatBufferBuilder builder) { builder.StartTable(12); }
+  public static void AddSeat(FlatBufferBuilder builder, byte seat) { builder.AddByte(0, seat, 0); }
+  public static void AddTargetId(FlatBufferBuilder builder, int targetId) { builder.AddInt(1, targetId, 0); }
+  public static void AddName(FlatBufferBuilder builder, StringOffset nameOffset) { builder.AddOffset(2, nameOffset.Value, 0); }
+  public static void AddIsLocal(FlatBufferBuilder builder, bool isLocal) { builder.AddBool(3, isLocal, false); }
+  public static void AddLife(FlatBufferBuilder builder, int life) { builder.AddInt(4, life, 0); }
+  public static void AddHandCount(FlatBufferBuilder builder, int handCount) { builder.AddInt(5, handCount, 0); }
+  public static void AddLibraryCount(FlatBufferBuilder builder, int libraryCount) { builder.AddInt(6, libraryCount, 0); }
+  public static void AddGraveyardCount(FlatBufferBuilder builder, int graveyardCount) { builder.AddInt(7, graveyardCount, 0); }
+  public static void AddPoison(FlatBufferBuilder builder, int poison) { builder.AddInt(8, poison, 0); }
+  public static void AddEnergy(FlatBufferBuilder builder, int energy) { builder.AddInt(9, energy, 0); }
+  public static void AddClockSeconds(FlatBufferBuilder builder, int clockSeconds) { builder.AddInt(10, clockSeconds, 0); }
+  public static void AddMana(FlatBufferBuilder builder, VectorOffset manaOffset) { builder.AddOffset(11, manaOffset.Value, 0); }
+  public static VectorOffset CreateManaVector(FlatBufferBuilder builder, Offset<Haste.Protocol.Mana>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreateManaVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.Mana>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateManaVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.Mana>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateManaVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.Mana>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartManaVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
   public static Offset<Haste.Protocol.Player> EndPlayer(FlatBufferBuilder builder) {
     int o = builder.EndTable();
     return new Offset<Haste.Protocol.Player>(o);
+  }
+
+  public static VectorOffset CreateSortedVectorOfPlayer(FlatBufferBuilder builder, Offset<Player>[] offsets) {
+    Array.Sort(offsets,
+      (Offset<Player> o1, Offset<Player> o2) =>
+        new Player().__assign(builder.DataBuffer.Length - o1.Value, builder.DataBuffer).Seat.CompareTo(new Player().__assign(builder.DataBuffer.Length - o2.Value, builder.DataBuffer).Seat));
+    return builder.CreateVectorOfTables(offsets);
+  }
+
+  public static Player? __lookup_by_key(int vectorLocation, byte key, ByteBuffer bb) {
+    Player obj_ = new Player();
+    int span = bb.GetInt(vectorLocation - 4);
+    int start = 0;
+    while (span != 0) {
+      int middle = span / 2;
+      int tableOffset = Table.__indirect(vectorLocation + 4 * (start + middle), bb);
+      obj_.__assign(tableOffset, bb);
+      int comp = obj_.Seat.CompareTo(key);
+      if (comp > 0) {
+        span = middle;
+      } else if (comp < 0) {
+        middle++;
+        start += middle;
+        span -= middle;
+      } else {
+        return obj_;
+      }
+    }
+    return null;
   }
 }
 
@@ -187,9 +610,114 @@ static public class PlayerVerify
   static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
   {
     return verifier.VerifyTableStart(tablePos)
-      && verifier.VerifyField(tablePos, 4 /*Id*/, 4 /*uint*/, 4, false)
-      && verifier.VerifyString(tablePos, 6 /*Name*/, false)
-      && verifier.VerifyField(tablePos, 8 /*Life*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 4 /*Seat*/, 1 /*byte*/, 1, false)
+      && verifier.VerifyField(tablePos, 6 /*TargetId*/, 4 /*int*/, 4, false)
+      && verifier.VerifyString(tablePos, 8 /*Name*/, false)
+      && verifier.VerifyField(tablePos, 10 /*IsLocal*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 12 /*Life*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 14 /*HandCount*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 16 /*LibraryCount*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 18 /*GraveyardCount*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 20 /*Poison*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 22 /*Energy*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 24 /*ClockSeconds*/, 4 /*int*/, 4, false)
+      && verifier.VerifyVectorOfTables(tablePos, 26 /*Mana*/, Haste.Protocol.ManaVerify.Verify, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
+public struct Counter : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static Counter GetRootAsCounter(ByteBuffer _bb) { return GetRootAsCounter(_bb, new Counter()); }
+  public static Counter GetRootAsCounter(ByteBuffer _bb, Counter obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public Counter __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public string Name { get { int o = __p.__offset(4); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetNameBytes() { return __p.__vector_as_span<byte>(4, 1); }
+#else
+  public ArraySegment<byte>? GetNameBytes() { return __p.__vector_as_arraysegment(4); }
+#endif
+  public byte[] GetNameArray() { return __p.__vector_as_array<byte>(4); }
+  public int Count { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+
+  public static Offset<Haste.Protocol.Counter> CreateCounter(FlatBufferBuilder builder,
+      StringOffset nameOffset = default(StringOffset),
+      int count = 0) {
+    builder.StartTable(2);
+    Counter.AddCount(builder, count);
+    Counter.AddName(builder, nameOffset);
+    return Counter.EndCounter(builder);
+  }
+
+  public static void StartCounter(FlatBufferBuilder builder) { builder.StartTable(2); }
+  public static void AddName(FlatBufferBuilder builder, StringOffset nameOffset) { builder.AddOffset(0, nameOffset.Value, 0); }
+  public static void AddCount(FlatBufferBuilder builder, int count) { builder.AddInt(1, count, 0); }
+  public static Offset<Haste.Protocol.Counter> EndCounter(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.Counter>(o);
+  }
+}
+
+
+static public class CounterVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyString(tablePos, 4 /*Name*/, false)
+      && verifier.VerifyField(tablePos, 6 /*Count*/, 4 /*int*/, 4, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
+public struct Association : IFlatbufferObject
+{
+  private Table __p;
+  public ByteBuffer ByteBuffer { get { return __p.bb; } }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static Association GetRootAsAssociation(ByteBuffer _bb) { return GetRootAsAssociation(_bb, new Association()); }
+  public static Association GetRootAsAssociation(ByteBuffer _bb, Association obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
+  public Association __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+
+  public string Kind { get { int o = __p.__offset(4); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetKindBytes() { return __p.__vector_as_span<byte>(4, 1); }
+#else
+  public ArraySegment<byte>? GetKindBytes() { return __p.__vector_as_arraysegment(4); }
+#endif
+  public byte[] GetKindArray() { return __p.__vector_as_array<byte>(4); }
+  public int TargetId { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+
+  public static Offset<Haste.Protocol.Association> CreateAssociation(FlatBufferBuilder builder,
+      StringOffset kindOffset = default(StringOffset),
+      int target_id = 0) {
+    builder.StartTable(2);
+    Association.AddTargetId(builder, target_id);
+    Association.AddKind(builder, kindOffset);
+    return Association.EndAssociation(builder);
+  }
+
+  public static void StartAssociation(FlatBufferBuilder builder) { builder.StartTable(2); }
+  public static void AddKind(FlatBufferBuilder builder, StringOffset kindOffset) { builder.AddOffset(0, kindOffset.Value, 0); }
+  public static void AddTargetId(FlatBufferBuilder builder, int targetId) { builder.AddInt(1, targetId, 0); }
+  public static Offset<Haste.Protocol.Association> EndAssociation(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<Haste.Protocol.Association>(o);
+  }
+}
+
+
+static public class AssociationVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyString(tablePos, 4 /*Kind*/, false)
+      && verifier.VerifyField(tablePos, 6 /*TargetId*/, 4 /*int*/, 4, false)
       && verifier.VerifyTableEnd(tablePos);
   }
 }
@@ -203,42 +731,171 @@ public struct Card : IFlatbufferObject
   public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
   public Card __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
 
-  public uint Id { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetUint(o + __p.bb_pos) : (uint)0; } }
-  public uint CatalogId { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetUint(o + __p.bb_pos) : (uint)0; } }
-  public string Name { get { int o = __p.__offset(8); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+  public int Id { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int SourceId { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public bool IsHidden { get { int o = __p.__offset(8); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public int CatalogId { get { int o = __p.__offset(10); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public string Name { get { int o = __p.__offset(12); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
 #if ENABLE_SPAN_T
-  public Span<byte> GetNameBytes() { return __p.__vector_as_span<byte>(8, 1); }
+  public Span<byte> GetNameBytes() { return __p.__vector_as_span<byte>(12, 1); }
 #else
-  public ArraySegment<byte>? GetNameBytes() { return __p.__vector_as_arraysegment(8); }
+  public ArraySegment<byte>? GetNameBytes() { return __p.__vector_as_arraysegment(12); }
 #endif
-  public byte[] GetNameArray() { return __p.__vector_as_array<byte>(8); }
-  public uint OwnerId { get { int o = __p.__offset(10); return o != 0 ? __p.bb.GetUint(o + __p.bb_pos) : (uint)0; } }
-  public Haste.Protocol.Zone Zone { get { int o = __p.__offset(12); return o != 0 ? (Haste.Protocol.Zone)__p.bb.Get(o + __p.bb_pos) : Haste.Protocol.Zone.Unknown; } }
+  public byte[] GetNameArray() { return __p.__vector_as_array<byte>(12); }
+  public string Types { get { int o = __p.__offset(14); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetTypesBytes() { return __p.__vector_as_span<byte>(14, 1); }
+#else
+  public ArraySegment<byte>? GetTypesBytes() { return __p.__vector_as_arraysegment(14); }
+#endif
+  public byte[] GetTypesArray() { return __p.__vector_as_array<byte>(14); }
+  public Haste.Protocol.Zone Zone { get { int o = __p.__offset(16); return o != 0 ? (Haste.Protocol.Zone)__p.bb.Get(o + __p.bb_pos) : Haste.Protocol.Zone.Unknown; } }
+  public byte ZoneSeat { get { int o = __p.__offset(18); return o != 0 ? __p.bb.Get(o + __p.bb_pos) : (byte)0; } }
+  public int ZoneIndex { get { int o = __p.__offset(20); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public byte OwnerSeat { get { int o = __p.__offset(22); return o != 0 ? __p.bb.Get(o + __p.bb_pos) : (byte)0; } }
+  public byte ControllerSeat { get { int o = __p.__offset(24); return o != 0 ? __p.bb.Get(o + __p.bb_pos) : (byte)0; } }
+  public bool IsFaceDown { get { int o = __p.__offset(26); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public bool IsTapped { get { int o = __p.__offset(28); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public bool IsAttacking { get { int o = __p.__offset(30); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public bool IsBlocking { get { int o = __p.__offset(32); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public bool IsSummoningSick { get { int o = __p.__offset(34); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public int Power { get { int o = __p.__offset(36); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Toughness { get { int o = __p.__offset(38); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Damage { get { int o = __p.__offset(40); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int Loyalty { get { int o = __p.__offset(42); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int AttachedToId { get { int o = __p.__offset(44); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public Haste.Protocol.Counter? Counters(int j) { int o = __p.__offset(46); return o != 0 ? (Haste.Protocol.Counter?)(new Haste.Protocol.Counter()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int CountersLength { get { int o = __p.__offset(46); return o != 0 ? __p.__vector_len(o) : 0; } }
+  public Haste.Protocol.Association? Associations(int j) { int o = __p.__offset(48); return o != 0 ? (Haste.Protocol.Association?)(new Haste.Protocol.Association()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int AssociationsLength { get { int o = __p.__offset(48); return o != 0 ? __p.__vector_len(o) : 0; } }
+  public Haste.Protocol.Action? Actions(int j) { int o = __p.__offset(50); return o != 0 ? (Haste.Protocol.Action?)(new Haste.Protocol.Action()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int ActionsLength { get { int o = __p.__offset(50); return o != 0 ? __p.__vector_len(o) : 0; } }
 
   public static Offset<Haste.Protocol.Card> CreateCard(FlatBufferBuilder builder,
-      uint id = 0,
-      uint catalog_id = 0,
+      int id = 0,
+      int source_id = 0,
+      bool is_hidden = false,
+      int catalog_id = 0,
       StringOffset nameOffset = default(StringOffset),
-      uint owner_id = 0,
-      Haste.Protocol.Zone zone = Haste.Protocol.Zone.Unknown) {
-    builder.StartTable(5);
-    Card.AddOwnerId(builder, owner_id);
+      StringOffset typesOffset = default(StringOffset),
+      Haste.Protocol.Zone zone = Haste.Protocol.Zone.Unknown,
+      byte zone_seat = 0,
+      int zone_index = 0,
+      byte owner_seat = 0,
+      byte controller_seat = 0,
+      bool is_face_down = false,
+      bool is_tapped = false,
+      bool is_attacking = false,
+      bool is_blocking = false,
+      bool is_summoning_sick = false,
+      int power = 0,
+      int toughness = 0,
+      int damage = 0,
+      int loyalty = 0,
+      int attached_to_id = 0,
+      VectorOffset countersOffset = default(VectorOffset),
+      VectorOffset associationsOffset = default(VectorOffset),
+      VectorOffset actionsOffset = default(VectorOffset)) {
+    builder.StartTable(24);
+    Card.AddActions(builder, actionsOffset);
+    Card.AddAssociations(builder, associationsOffset);
+    Card.AddCounters(builder, countersOffset);
+    Card.AddAttachedToId(builder, attached_to_id);
+    Card.AddLoyalty(builder, loyalty);
+    Card.AddDamage(builder, damage);
+    Card.AddToughness(builder, toughness);
+    Card.AddPower(builder, power);
+    Card.AddZoneIndex(builder, zone_index);
+    Card.AddTypes(builder, typesOffset);
     Card.AddName(builder, nameOffset);
     Card.AddCatalogId(builder, catalog_id);
+    Card.AddSourceId(builder, source_id);
     Card.AddId(builder, id);
+    Card.AddIsSummoningSick(builder, is_summoning_sick);
+    Card.AddIsBlocking(builder, is_blocking);
+    Card.AddIsAttacking(builder, is_attacking);
+    Card.AddIsTapped(builder, is_tapped);
+    Card.AddIsFaceDown(builder, is_face_down);
+    Card.AddControllerSeat(builder, controller_seat);
+    Card.AddOwnerSeat(builder, owner_seat);
+    Card.AddZoneSeat(builder, zone_seat);
     Card.AddZone(builder, zone);
+    Card.AddIsHidden(builder, is_hidden);
     return Card.EndCard(builder);
   }
 
-  public static void StartCard(FlatBufferBuilder builder) { builder.StartTable(5); }
-  public static void AddId(FlatBufferBuilder builder, uint id) { builder.AddUint(0, id, 0); }
-  public static void AddCatalogId(FlatBufferBuilder builder, uint catalogId) { builder.AddUint(1, catalogId, 0); }
-  public static void AddName(FlatBufferBuilder builder, StringOffset nameOffset) { builder.AddOffset(2, nameOffset.Value, 0); }
-  public static void AddOwnerId(FlatBufferBuilder builder, uint ownerId) { builder.AddUint(3, ownerId, 0); }
-  public static void AddZone(FlatBufferBuilder builder, Haste.Protocol.Zone zone) { builder.AddByte(4, (byte)zone, 0); }
+  public static void StartCard(FlatBufferBuilder builder) { builder.StartTable(24); }
+  public static void AddId(FlatBufferBuilder builder, int id) { builder.AddInt(0, id, 0); }
+  public static void AddSourceId(FlatBufferBuilder builder, int sourceId) { builder.AddInt(1, sourceId, 0); }
+  public static void AddIsHidden(FlatBufferBuilder builder, bool isHidden) { builder.AddBool(2, isHidden, false); }
+  public static void AddCatalogId(FlatBufferBuilder builder, int catalogId) { builder.AddInt(3, catalogId, 0); }
+  public static void AddName(FlatBufferBuilder builder, StringOffset nameOffset) { builder.AddOffset(4, nameOffset.Value, 0); }
+  public static void AddTypes(FlatBufferBuilder builder, StringOffset typesOffset) { builder.AddOffset(5, typesOffset.Value, 0); }
+  public static void AddZone(FlatBufferBuilder builder, Haste.Protocol.Zone zone) { builder.AddByte(6, (byte)zone, 0); }
+  public static void AddZoneSeat(FlatBufferBuilder builder, byte zoneSeat) { builder.AddByte(7, zoneSeat, 0); }
+  public static void AddZoneIndex(FlatBufferBuilder builder, int zoneIndex) { builder.AddInt(8, zoneIndex, 0); }
+  public static void AddOwnerSeat(FlatBufferBuilder builder, byte ownerSeat) { builder.AddByte(9, ownerSeat, 0); }
+  public static void AddControllerSeat(FlatBufferBuilder builder, byte controllerSeat) { builder.AddByte(10, controllerSeat, 0); }
+  public static void AddIsFaceDown(FlatBufferBuilder builder, bool isFaceDown) { builder.AddBool(11, isFaceDown, false); }
+  public static void AddIsTapped(FlatBufferBuilder builder, bool isTapped) { builder.AddBool(12, isTapped, false); }
+  public static void AddIsAttacking(FlatBufferBuilder builder, bool isAttacking) { builder.AddBool(13, isAttacking, false); }
+  public static void AddIsBlocking(FlatBufferBuilder builder, bool isBlocking) { builder.AddBool(14, isBlocking, false); }
+  public static void AddIsSummoningSick(FlatBufferBuilder builder, bool isSummoningSick) { builder.AddBool(15, isSummoningSick, false); }
+  public static void AddPower(FlatBufferBuilder builder, int power) { builder.AddInt(16, power, 0); }
+  public static void AddToughness(FlatBufferBuilder builder, int toughness) { builder.AddInt(17, toughness, 0); }
+  public static void AddDamage(FlatBufferBuilder builder, int damage) { builder.AddInt(18, damage, 0); }
+  public static void AddLoyalty(FlatBufferBuilder builder, int loyalty) { builder.AddInt(19, loyalty, 0); }
+  public static void AddAttachedToId(FlatBufferBuilder builder, int attachedToId) { builder.AddInt(20, attachedToId, 0); }
+  public static void AddCounters(FlatBufferBuilder builder, VectorOffset countersOffset) { builder.AddOffset(21, countersOffset.Value, 0); }
+  public static VectorOffset CreateCountersVector(FlatBufferBuilder builder, Offset<Haste.Protocol.Counter>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreateCountersVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.Counter>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateCountersVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.Counter>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateCountersVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.Counter>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartCountersVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static void AddAssociations(FlatBufferBuilder builder, VectorOffset associationsOffset) { builder.AddOffset(22, associationsOffset.Value, 0); }
+  public static VectorOffset CreateAssociationsVector(FlatBufferBuilder builder, Offset<Haste.Protocol.Association>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreateAssociationsVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.Association>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateAssociationsVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.Association>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateAssociationsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.Association>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartAssociationsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static void AddActions(FlatBufferBuilder builder, VectorOffset actionsOffset) { builder.AddOffset(23, actionsOffset.Value, 0); }
+  public static VectorOffset CreateActionsVector(FlatBufferBuilder builder, Offset<Haste.Protocol.Action>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreateActionsVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.Action>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateActionsVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.Action>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateActionsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.Action>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartActionsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
   public static Offset<Haste.Protocol.Card> EndCard(FlatBufferBuilder builder) {
     int o = builder.EndTable();
     return new Offset<Haste.Protocol.Card>(o);
+  }
+
+  public static VectorOffset CreateSortedVectorOfCard(FlatBufferBuilder builder, Offset<Card>[] offsets) {
+    Array.Sort(offsets,
+      (Offset<Card> o1, Offset<Card> o2) =>
+        new Card().__assign(builder.DataBuffer.Length - o1.Value, builder.DataBuffer).Id.CompareTo(new Card().__assign(builder.DataBuffer.Length - o2.Value, builder.DataBuffer).Id));
+    return builder.CreateVectorOfTables(offsets);
+  }
+
+  public static Card? __lookup_by_key(int vectorLocation, int key, ByteBuffer bb) {
+    Card obj_ = new Card();
+    int span = bb.GetInt(vectorLocation - 4);
+    int start = 0;
+    while (span != 0) {
+      int middle = span / 2;
+      int tableOffset = Table.__indirect(vectorLocation + 4 * (start + middle), bb);
+      obj_.__assign(tableOffset, bb);
+      int comp = obj_.Id.CompareTo(key);
+      if (comp > 0) {
+        span = middle;
+      } else if (comp < 0) {
+        middle++;
+        start += middle;
+        span -= middle;
+      } else {
+        return obj_;
+      }
+    }
+    return null;
   }
 }
 
@@ -248,200 +905,118 @@ static public class CardVerify
   static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
   {
     return verifier.VerifyTableStart(tablePos)
-      && verifier.VerifyField(tablePos, 4 /*Id*/, 4 /*uint*/, 4, false)
-      && verifier.VerifyField(tablePos, 6 /*CatalogId*/, 4 /*uint*/, 4, false)
-      && verifier.VerifyString(tablePos, 8 /*Name*/, false)
-      && verifier.VerifyField(tablePos, 10 /*OwnerId*/, 4 /*uint*/, 4, false)
-      && verifier.VerifyField(tablePos, 12 /*Zone*/, 1 /*Haste.Protocol.Zone*/, 1, false)
+      && verifier.VerifyField(tablePos, 4 /*Id*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 6 /*SourceId*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 8 /*IsHidden*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 10 /*CatalogId*/, 4 /*int*/, 4, false)
+      && verifier.VerifyString(tablePos, 12 /*Name*/, false)
+      && verifier.VerifyString(tablePos, 14 /*Types*/, false)
+      && verifier.VerifyField(tablePos, 16 /*Zone*/, 1 /*Haste.Protocol.Zone*/, 1, false)
+      && verifier.VerifyField(tablePos, 18 /*ZoneSeat*/, 1 /*byte*/, 1, false)
+      && verifier.VerifyField(tablePos, 20 /*ZoneIndex*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 22 /*OwnerSeat*/, 1 /*byte*/, 1, false)
+      && verifier.VerifyField(tablePos, 24 /*ControllerSeat*/, 1 /*byte*/, 1, false)
+      && verifier.VerifyField(tablePos, 26 /*IsFaceDown*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 28 /*IsTapped*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 30 /*IsAttacking*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 32 /*IsBlocking*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 34 /*IsSummoningSick*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyField(tablePos, 36 /*Power*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 38 /*Toughness*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 40 /*Damage*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 42 /*Loyalty*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 44 /*AttachedToId*/, 4 /*int*/, 4, false)
+      && verifier.VerifyVectorOfTables(tablePos, 46 /*Counters*/, Haste.Protocol.CounterVerify.Verify, false)
+      && verifier.VerifyVectorOfTables(tablePos, 48 /*Associations*/, Haste.Protocol.AssociationVerify.Verify, false)
+      && verifier.VerifyVectorOfTables(tablePos, 50 /*Actions*/, Haste.Protocol.ActionVerify.Verify, false)
       && verifier.VerifyTableEnd(tablePos);
   }
 }
-public struct Snapshot : IFlatbufferObject
+public struct Update : IFlatbufferObject
 {
   private Table __p;
   public ByteBuffer ByteBuffer { get { return __p.bb; } }
   public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
-  public static Snapshot GetRootAsSnapshot(ByteBuffer _bb) { return GetRootAsSnapshot(_bb, new Snapshot()); }
-  public static Snapshot GetRootAsSnapshot(ByteBuffer _bb, Snapshot obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public static Update GetRootAsUpdate(ByteBuffer _bb) { return GetRootAsUpdate(_bb, new Update()); }
+  public static Update GetRootAsUpdate(ByteBuffer _bb, Update obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
   public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
-  public Snapshot __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
+  public Update __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
 
   public ulong Sequence { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetUlong(o + __p.bb_pos) : (ulong)0; } }
-  public Haste.Protocol.Player? Players(int j) { int o = __p.__offset(6); return o != 0 ? (Haste.Protocol.Player?)(new Haste.Protocol.Player()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
-  public int PlayersLength { get { int o = __p.__offset(6); return o != 0 ? __p.__vector_len(o) : 0; } }
-  public Haste.Protocol.Card? Cards(int j) { int o = __p.__offset(8); return o != 0 ? (Haste.Protocol.Card?)(new Haste.Protocol.Card()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
-  public int CardsLength { get { int o = __p.__offset(8); return o != 0 ? __p.__vector_len(o) : 0; } }
+  public bool IsSnapshot { get { int o = __p.__offset(6); return o != 0 ? 0!=__p.bb.Get(o + __p.bb_pos) : (bool)false; } }
+  public Haste.Protocol.GameInfo? Game { get { int o = __p.__offset(8); return o != 0 ? (Haste.Protocol.GameInfo?)(new Haste.Protocol.GameInfo()).__assign(__p.__indirect(o + __p.bb_pos), __p.bb) : null; } }
+  public Haste.Protocol.Player? Players(int j) { int o = __p.__offset(10); return o != 0 ? (Haste.Protocol.Player?)(new Haste.Protocol.Player()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int PlayersLength { get { int o = __p.__offset(10); return o != 0 ? __p.__vector_len(o) : 0; } }
+  public Haste.Protocol.Player? PlayersByKey(byte key) { int o = __p.__offset(10); return o != 0 ? Haste.Protocol.Player.__lookup_by_key(__p.__vector(o), key, __p.bb) : null; }
+  public Haste.Protocol.Card? Cards(int j) { int o = __p.__offset(12); return o != 0 ? (Haste.Protocol.Card?)(new Haste.Protocol.Card()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int CardsLength { get { int o = __p.__offset(12); return o != 0 ? __p.__vector_len(o) : 0; } }
+  public Haste.Protocol.Card? CardsByKey(int key) { int o = __p.__offset(12); return o != 0 ? Haste.Protocol.Card.__lookup_by_key(__p.__vector(o), key, __p.bb) : null; }
+  public int RemovedCardIds(int j) { int o = __p.__offset(14); return o != 0 ? __p.bb.GetInt(__p.__vector(o) + j * 4) : (int)0; }
+  public int RemovedCardIdsLength { get { int o = __p.__offset(14); return o != 0 ? __p.__vector_len(o) : 0; } }
+#if ENABLE_SPAN_T
+  public Span<int> GetRemovedCardIdsBytes() { return __p.__vector_as_span<int>(14, 4); }
+#else
+  public ArraySegment<byte>? GetRemovedCardIdsBytes() { return __p.__vector_as_arraysegment(14); }
+#endif
+  public int[] GetRemovedCardIdsArray() { return __p.__vector_as_array<int>(14); }
 
-  public static Offset<Haste.Protocol.Snapshot> CreateSnapshot(FlatBufferBuilder builder,
+  public static Offset<Haste.Protocol.Update> CreateUpdate(FlatBufferBuilder builder,
       ulong sequence = 0,
+      bool is_snapshot = false,
+      Offset<Haste.Protocol.GameInfo> gameOffset = default(Offset<Haste.Protocol.GameInfo>),
       VectorOffset playersOffset = default(VectorOffset),
-      VectorOffset cardsOffset = default(VectorOffset)) {
-    builder.StartTable(3);
-    Snapshot.AddSequence(builder, sequence);
-    Snapshot.AddCards(builder, cardsOffset);
-    Snapshot.AddPlayers(builder, playersOffset);
-    return Snapshot.EndSnapshot(builder);
+      VectorOffset cardsOffset = default(VectorOffset),
+      VectorOffset removed_card_idsOffset = default(VectorOffset)) {
+    builder.StartTable(6);
+    Update.AddSequence(builder, sequence);
+    Update.AddRemovedCardIds(builder, removed_card_idsOffset);
+    Update.AddCards(builder, cardsOffset);
+    Update.AddPlayers(builder, playersOffset);
+    Update.AddGame(builder, gameOffset);
+    Update.AddIsSnapshot(builder, is_snapshot);
+    return Update.EndUpdate(builder);
   }
 
-  public static void StartSnapshot(FlatBufferBuilder builder) { builder.StartTable(3); }
+  public static void StartUpdate(FlatBufferBuilder builder) { builder.StartTable(6); }
   public static void AddSequence(FlatBufferBuilder builder, ulong sequence) { builder.AddUlong(0, sequence, 0); }
-  public static void AddPlayers(FlatBufferBuilder builder, VectorOffset playersOffset) { builder.AddOffset(1, playersOffset.Value, 0); }
+  public static void AddIsSnapshot(FlatBufferBuilder builder, bool isSnapshot) { builder.AddBool(1, isSnapshot, false); }
+  public static void AddGame(FlatBufferBuilder builder, Offset<Haste.Protocol.GameInfo> gameOffset) { builder.AddOffset(2, gameOffset.Value, 0); }
+  public static void AddPlayers(FlatBufferBuilder builder, VectorOffset playersOffset) { builder.AddOffset(3, playersOffset.Value, 0); }
   public static VectorOffset CreatePlayersVector(FlatBufferBuilder builder, Offset<Haste.Protocol.Player>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
   public static VectorOffset CreatePlayersVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.Player>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
   public static VectorOffset CreatePlayersVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.Player>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
   public static VectorOffset CreatePlayersVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.Player>>(dataPtr, sizeInBytes); return builder.EndVector(); }
   public static void StartPlayersVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
-  public static void AddCards(FlatBufferBuilder builder, VectorOffset cardsOffset) { builder.AddOffset(2, cardsOffset.Value, 0); }
+  public static void AddCards(FlatBufferBuilder builder, VectorOffset cardsOffset) { builder.AddOffset(4, cardsOffset.Value, 0); }
   public static VectorOffset CreateCardsVector(FlatBufferBuilder builder, Offset<Haste.Protocol.Card>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
   public static VectorOffset CreateCardsVectorBlock(FlatBufferBuilder builder, Offset<Haste.Protocol.Card>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
   public static VectorOffset CreateCardsVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<Haste.Protocol.Card>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
   public static VectorOffset CreateCardsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<Haste.Protocol.Card>>(dataPtr, sizeInBytes); return builder.EndVector(); }
   public static void StartCardsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
-  public static Offset<Haste.Protocol.Snapshot> EndSnapshot(FlatBufferBuilder builder) {
+  public static void AddRemovedCardIds(FlatBufferBuilder builder, VectorOffset removedCardIdsOffset) { builder.AddOffset(5, removedCardIdsOffset.Value, 0); }
+  public static VectorOffset CreateRemovedCardIdsVector(FlatBufferBuilder builder, int[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddInt(data[i]); return builder.EndVector(); }
+  public static VectorOffset CreateRemovedCardIdsVectorBlock(FlatBufferBuilder builder, int[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateRemovedCardIdsVectorBlock(FlatBufferBuilder builder, ArraySegment<int> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateRemovedCardIdsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<int>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartRemovedCardIdsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static Offset<Haste.Protocol.Update> EndUpdate(FlatBufferBuilder builder) {
     int o = builder.EndTable();
-    return new Offset<Haste.Protocol.Snapshot>(o);
+    return new Offset<Haste.Protocol.Update>(o);
   }
 }
 
 
-static public class SnapshotVerify
+static public class UpdateVerify
 {
   static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
   {
     return verifier.VerifyTableStart(tablePos)
       && verifier.VerifyField(tablePos, 4 /*Sequence*/, 8 /*ulong*/, 8, false)
-      && verifier.VerifyVectorOfTables(tablePos, 6 /*Players*/, Haste.Protocol.PlayerVerify.Verify, false)
-      && verifier.VerifyVectorOfTables(tablePos, 8 /*Cards*/, Haste.Protocol.CardVerify.Verify, false)
-      && verifier.VerifyTableEnd(tablePos);
-  }
-}
-public struct CardChanged : IFlatbufferObject
-{
-  private Table __p;
-  public ByteBuffer ByteBuffer { get { return __p.bb; } }
-  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
-  public static CardChanged GetRootAsCardChanged(ByteBuffer _bb) { return GetRootAsCardChanged(_bb, new CardChanged()); }
-  public static CardChanged GetRootAsCardChanged(ByteBuffer _bb, CardChanged obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
-  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
-  public CardChanged __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
-
-  public Haste.Protocol.Card? Card { get { int o = __p.__offset(4); return o != 0 ? (Haste.Protocol.Card?)(new Haste.Protocol.Card()).__assign(__p.__indirect(o + __p.bb_pos), __p.bb) : null; } }
-
-  public static Offset<Haste.Protocol.CardChanged> CreateCardChanged(FlatBufferBuilder builder,
-      Offset<Haste.Protocol.Card> cardOffset = default(Offset<Haste.Protocol.Card>)) {
-    builder.StartTable(1);
-    CardChanged.AddCard(builder, cardOffset);
-    return CardChanged.EndCardChanged(builder);
-  }
-
-  public static void StartCardChanged(FlatBufferBuilder builder) { builder.StartTable(1); }
-  public static void AddCard(FlatBufferBuilder builder, Offset<Haste.Protocol.Card> cardOffset) { builder.AddOffset(0, cardOffset.Value, 0); }
-  public static Offset<Haste.Protocol.CardChanged> EndCardChanged(FlatBufferBuilder builder) {
-    int o = builder.EndTable();
-    builder.Required(o, 4);  // card
-    return new Offset<Haste.Protocol.CardChanged>(o);
-  }
-}
-
-
-static public class CardChangedVerify
-{
-  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
-  {
-    return verifier.VerifyTableStart(tablePos)
-      && verifier.VerifyTable(tablePos, 4 /*Card*/, Haste.Protocol.CardVerify.Verify, true)
-      && verifier.VerifyTableEnd(tablePos);
-  }
-}
-public struct LifeChanged : IFlatbufferObject
-{
-  private Table __p;
-  public ByteBuffer ByteBuffer { get { return __p.bb; } }
-  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
-  public static LifeChanged GetRootAsLifeChanged(ByteBuffer _bb) { return GetRootAsLifeChanged(_bb, new LifeChanged()); }
-  public static LifeChanged GetRootAsLifeChanged(ByteBuffer _bb, LifeChanged obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
-  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
-  public LifeChanged __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
-
-  public uint PlayerId { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetUint(o + __p.bb_pos) : (uint)0; } }
-  public int Life { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
-
-  public static Offset<Haste.Protocol.LifeChanged> CreateLifeChanged(FlatBufferBuilder builder,
-      uint player_id = 0,
-      int life = 0) {
-    builder.StartTable(2);
-    LifeChanged.AddLife(builder, life);
-    LifeChanged.AddPlayerId(builder, player_id);
-    return LifeChanged.EndLifeChanged(builder);
-  }
-
-  public static void StartLifeChanged(FlatBufferBuilder builder) { builder.StartTable(2); }
-  public static void AddPlayerId(FlatBufferBuilder builder, uint playerId) { builder.AddUint(0, playerId, 0); }
-  public static void AddLife(FlatBufferBuilder builder, int life) { builder.AddInt(1, life, 0); }
-  public static Offset<Haste.Protocol.LifeChanged> EndLifeChanged(FlatBufferBuilder builder) {
-    int o = builder.EndTable();
-    return new Offset<Haste.Protocol.LifeChanged>(o);
-  }
-}
-
-
-static public class LifeChangedVerify
-{
-  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
-  {
-    return verifier.VerifyTableStart(tablePos)
-      && verifier.VerifyField(tablePos, 4 /*PlayerId*/, 4 /*uint*/, 4, false)
-      && verifier.VerifyField(tablePos, 6 /*Life*/, 4 /*int*/, 4, false)
-      && verifier.VerifyTableEnd(tablePos);
-  }
-}
-public struct Delta : IFlatbufferObject
-{
-  private Table __p;
-  public ByteBuffer ByteBuffer { get { return __p.bb; } }
-  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
-  public static Delta GetRootAsDelta(ByteBuffer _bb) { return GetRootAsDelta(_bb, new Delta()); }
-  public static Delta GetRootAsDelta(ByteBuffer _bb, Delta obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
-  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
-  public Delta __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
-
-  public ulong Sequence { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetUlong(o + __p.bb_pos) : (ulong)0; } }
-  public Haste.Protocol.Change ChangeType { get { int o = __p.__offset(6); return o != 0 ? (Haste.Protocol.Change)__p.bb.Get(o + __p.bb_pos) : Haste.Protocol.Change.NONE; } }
-  public TTable? Change<TTable>() where TTable : struct, IFlatbufferObject { int o = __p.__offset(8); return o != 0 ? (TTable?)__p.__union<TTable>(o + __p.bb_pos) : null; }
-  public Haste.Protocol.CardChanged ChangeAsCardChanged() { return Change<Haste.Protocol.CardChanged>().Value; }
-  public Haste.Protocol.LifeChanged ChangeAsLifeChanged() { return Change<Haste.Protocol.LifeChanged>().Value; }
-
-  public static Offset<Haste.Protocol.Delta> CreateDelta(FlatBufferBuilder builder,
-      ulong sequence = 0,
-      Haste.Protocol.Change change_type = Haste.Protocol.Change.NONE,
-      int changeOffset = 0) {
-    builder.StartTable(3);
-    Delta.AddSequence(builder, sequence);
-    Delta.AddChange(builder, changeOffset);
-    Delta.AddChangeType(builder, change_type);
-    return Delta.EndDelta(builder);
-  }
-
-  public static void StartDelta(FlatBufferBuilder builder) { builder.StartTable(3); }
-  public static void AddSequence(FlatBufferBuilder builder, ulong sequence) { builder.AddUlong(0, sequence, 0); }
-  public static void AddChangeType(FlatBufferBuilder builder, Haste.Protocol.Change changeType) { builder.AddByte(1, (byte)changeType, 0); }
-  public static void AddChange(FlatBufferBuilder builder, int changeOffset) { builder.AddOffset(2, changeOffset, 0); }
-  public static Offset<Haste.Protocol.Delta> EndDelta(FlatBufferBuilder builder) {
-    int o = builder.EndTable();
-    builder.Required(o, 8);  // change
-    return new Offset<Haste.Protocol.Delta>(o);
-  }
-}
-
-
-static public class DeltaVerify
-{
-  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
-  {
-    return verifier.VerifyTableStart(tablePos)
-      && verifier.VerifyField(tablePos, 4 /*Sequence*/, 8 /*ulong*/, 8, false)
-      && verifier.VerifyField(tablePos, 6 /*ChangeType*/, 1 /*Haste.Protocol.Change*/, 1, false)
-      && verifier.VerifyUnion(tablePos, 6, 8 /*Change*/, Haste.Protocol.ChangeVerify.Verify, true)
+      && verifier.VerifyField(tablePos, 6 /*IsSnapshot*/, 1 /*bool*/, 1, false)
+      && verifier.VerifyTable(tablePos, 8 /*Game*/, Haste.Protocol.GameInfoVerify.Verify, false)
+      && verifier.VerifyVectorOfTables(tablePos, 10 /*Players*/, Haste.Protocol.PlayerVerify.Verify, false)
+      && verifier.VerifyVectorOfTables(tablePos, 12 /*Cards*/, Haste.Protocol.CardVerify.Verify, false)
+      && verifier.VerifyVectorOfData(tablePos, 14 /*RemovedCardIds*/, 4 /*int*/, false)
       && verifier.VerifyTableEnd(tablePos);
   }
 }
@@ -486,8 +1061,7 @@ public struct Envelope : IFlatbufferObject
   public Haste.Protocol.Message MessageType { get { int o = __p.__offset(4); return o != 0 ? (Haste.Protocol.Message)__p.bb.Get(o + __p.bb_pos) : Haste.Protocol.Message.NONE; } }
   public TTable? Message<TTable>() where TTable : struct, IFlatbufferObject { int o = __p.__offset(6); return o != 0 ? (TTable?)__p.__union<TTable>(o + __p.bb_pos) : null; }
   public Haste.Protocol.Hello MessageAsHello() { return Message<Haste.Protocol.Hello>().Value; }
-  public Haste.Protocol.Snapshot MessageAsSnapshot() { return Message<Haste.Protocol.Snapshot>().Value; }
-  public Haste.Protocol.Delta MessageAsDelta() { return Message<Haste.Protocol.Delta>().Value; }
+  public Haste.Protocol.Update MessageAsUpdate() { return Message<Haste.Protocol.Update>().Value; }
   public Haste.Protocol.SnapshotRequest MessageAsSnapshotRequest() { return Message<Haste.Protocol.SnapshotRequest>().Value; }
 
   public static Offset<Haste.Protocol.Envelope> CreateEnvelope(FlatBufferBuilder builder,

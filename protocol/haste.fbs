@@ -6,53 +6,133 @@
 namespace Haste.Protocol;
 
 // Bump on any change an older client or agent cannot read.
-enum ProtocolVersion : ushort { Current = 1 }
+enum ProtocolVersion : ushort { Current = 2 }
 
-enum Zone : ubyte { Unknown = 0, Library, Hand, Battlefield, Graveyard, Exile, Stack, Command }
+enum GameStatus : ubyte { Unknown = 0, NotStarted, Started, Finished }
+
+enum Phase : ubyte {
+  Unknown = 0, Untap, Upkeep, Draw, PreCombatMain, BeginCombat, DeclareAttackers, DeclareBlockers, CombatDamage,
+  EndOfCombat, PostCombatMain, EndOfTurn, Cleanup
+}
+
+// The same zones as MTGO. Not all belong to a player: see Card.zone_seat.
+enum Zone : ubyte {
+  Unknown = 0, Hand, Library, Graveyard, Exile, LocalExileCanBePlayed, OpponentExileCanBePlayed, Battlefield, Stack,
+  Command, Commander, Planar, Effects, LocalTriggers, OpponentTriggers, Aside, Revealed, Pile1, Pile2, Pile3, Sideboard,
+  Mutate, Companion
+}
+
+enum Color : ubyte { Unknown = 0, White, Blue, Black, Red, Green, Colorless }
 
 table Hello {
   protocol_version: ushort;
   mtgo_version: string;
 }
 
+// Something the player can do now: cast, attack, tap for mana, or answer a prompt ("Keep", "No Response").
+// The id is given by the agent and is valid only until the card or the prompt that carries it changes.
+table Action {
+  id: uint;
+  name: string;
+  is_default: bool;
+  is_mana: bool;
+  target_sets: [TargetSet];
+}
+
+table TargetSet {
+  text: string;
+  minimum: int;
+  maximum: int;
+  legal_target_ids: [int];
+}
+
+table Prompt {
+  text: string;
+  is_mulligan: bool;
+  options: [Action];
+}
+
+// Players are named by their seat, which MTGO counts from 1. 0 means nobody.
+table GameInfo {
+  game_id: int;
+  status: GameStatus;
+  is_replay: bool;
+  turn: int;
+  phase: Phase;
+  active_seat: ubyte;
+  priority_seat: ubyte;
+  clock_seat: ubyte;
+  winner_seats: [ubyte];
+  prompt: Prompt;
+}
+
+table Mana { color: Color; amount: int; }
+
 table Player {
-  id: uint;
+  seat: ubyte (key);
+  target_id: int; // what TargetSet and Association call this player
   name: string;
+  is_local: bool;
   life: int;
+  hand_count: int;
+  library_count: int;
+  graveyard_count: int;
+  poison: int;
+  energy: int;
+  clock_seconds: int;
+  mana: [Mana];
 }
 
-// Ids are assigned by the agent and stay the same for the whole game.
-// A card the player cannot see has no catalog_id (0) and no name.
+table Counter { name: string; count: int; }
+
+// MTGO's own words for the link, such as ActionTarget, TriggeringSource, AttackVictim, BlockingTarget.
+table Association { kind: string; target_id: int; }
+
+// A card that changes zone gets a new id, and source_id is the id it had before: follow it to animate the move.
+// From the stack to the battlefield the id stays the same.
 table Card {
-  id: uint;
-  catalog_id: uint;
+  id: int (key);
+  source_id: int;
+  is_hidden: bool; // the player cannot see it: no name, no catalog_id
+  catalog_id: int;
   name: string;
-  owner_id: uint;
+  types: string;
   zone: Zone;
+  zone_seat: ubyte; // 0 in the zones the players share: battlefield, stack, ...
+  zone_index: int;
+  owner_seat: ubyte;
+  controller_seat: ubyte;
+  is_face_down: bool;
+  is_tapped: bool;
+  is_attacking: bool;
+  is_blocking: bool;
+  is_summoning_sick: bool;
+  power: int;
+  toughness: int;
+  damage: int;
+  loyalty: int;
+  attached_to_id: int;
+  counters: [Counter];
+  associations: [Association];
+  actions: [Action];
 }
 
-// The whole table. `sequence` is the last delta it already includes.
-table Snapshot {
+// What changed, applied all together: the client never shows a half-made move. Each player and card here replaces
+// what was known about it, and a missing `game` means it did not change.
+// A snapshot is the whole game and starts over. Any other update must follow the previous sequence number: after a gap
+// the client asks for a snapshot.
+table Update {
   sequence: ulong;
+  is_snapshot: bool;
+  game: GameInfo;
   players: [Player];
   cards: [Card];
-}
-
-// Adds the card, or replaces what was known about it (moved, revealed, hidden).
-table CardChanged { card: Card (required); }
-table LifeChanged { player_id: uint; life: int; }
-
-union Change { CardChanged, LifeChanged }
-
-// Deltas are numbered one by one: a gap means the client must ask for a Snapshot.
-table Delta {
-  sequence: ulong;
-  change: Change (required);
+  removed_card_ids: [int];
 }
 
 table SnapshotRequest {}
 
-union Message { Hello, Snapshot, Delta, SnapshotRequest }
+union Message { Hello, Update, SnapshotRequest }
 
 table Envelope { message: Message (required); }
 

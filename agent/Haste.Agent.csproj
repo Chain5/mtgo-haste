@@ -15,6 +15,18 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <!-- MTGO's own copies, already loaded in its process. README.md says how to get external/mtgo. -->
+    <Reference Include="WotC.MtGO.Client.Common" HintPath="../external/mtgo/WotC.MtGO.Client.Common.dll" Private="false" />
+    <Reference Include="WotC.MtGO.Client.Model.Reference" HintPath="../external/mtgo/WotC.MtGO.Client.Model.Reference.dll" Private="false" />
+    <Reference Include="Mtgo.Shared.Parser.Attributes" HintPath="../external/mtgo/Mtgo.Shared.Parser.Attributes.dll" Private="false" />
+    <Reference Include="System.Text.Json" HintPath="../external/mtgo/System.Text.Json.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="../protocol/generated/csharp/*.cs" LinkBase="Protocol" />
   </ItemGroup>
 

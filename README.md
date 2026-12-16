@@ -38,4 +38,8 @@ To see the client, open `client/godot/project` with Godot 4.5 or later after a b
 ## Try it on Windows
 
 Copy `build/dist` to the Windows machine, start MTGO, then run `haste-inject.exe <MTGO process id>`. It prints
-`Agent started`, or the step that failed. The agent logs its errors to `%LOCALAPPDATA%\Haste\agent.log`.
+`Agent started`, or the step that failed. The agent logs to `%LOCALAPPDATA%\Haste\agent.log`.
+
+Every game you play and every replay opened after that is written to `%LOCALAPPDATA%\Haste\recordings`, one JSON object per line: the
+MTGO event, then what changed. Nothing is sent to MTGO. Cards the player cannot see are recorded without their name.
+The text of the prompts is recorded as it is, and can contain player names.

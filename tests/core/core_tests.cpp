@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -32,26 +33,49 @@ Bytes toFrame(flatbuffers::FlatBufferBuilder& builder, protocol::Message message
     return frame;
 }
 
-Bytes snapshotFrame(std::uint64_t sequence) {
+Bytes toFrame(const protocol::UpdateT& update) {
     flatbuffers::FlatBufferBuilder builder;
-    const std::vector players{protocol::CreatePlayerDirect(builder, 1, "Alice", 20)};
-    const std::vector cards{protocol::CreateCardDirect(builder, 10, 0, nullptr, 1, protocol::Zone::Hand)};
-    const auto snapshot = protocol::CreateSnapshotDirect(builder, sequence, &players, &cards);
-    return toFrame(builder, protocol::Message::Snapshot, snapshot.Union());
+    return toFrame(builder, protocol::Message::Update, protocol::CreateUpdate(builder, &update).Union());
 }
 
-Bytes cardPlayedFrame(std::uint64_t sequence) {
-    flatbuffers::FlatBufferBuilder builder;
-    const auto card = protocol::CreateCardDirect(builder, 10, 555, "Island", 1, protocol::Zone::Battlefield);
-    const auto change = protocol::CreateCardChanged(builder, card);
-    const auto delta = protocol::CreateDelta(builder, sequence, protocol::Change::CardChanged, change.Union());
-    return toFrame(builder, protocol::Message::Delta, delta.Union());
+std::unique_ptr<protocol::CardT> makeCard(std::int32_t id, std::int32_t sourceId, protocol::Zone zone) {
+    auto card = std::make_unique<protocol::CardT>();
+    card->id = id;
+    card->source_id = sourceId;
+    card->name = "Island";
+    card->zone = zone;
+    return card;
+}
+
+// Alice has an Island in hand, which she can play.
+Bytes snapshotFrame(std::uint64_t sequence) {
+    protocol::UpdateT update;
+    update.sequence = sequence;
+    update.is_snapshot = true;
+    update.game = std::make_unique<protocol::GameInfoT>();
+    update.game->turn = 3;
+    update.players.push_back(std::make_unique<protocol::PlayerT>());
+    update.players.back()->seat = 1;
+    update.players.back()->name = "Alice";
+    update.cards.push_back(makeCard(10, 5, protocol::Zone::Hand));
+    update.cards.back()->actions.push_back(std::make_unique<protocol::ActionT>());
+    update.cards.back()->actions.back()->name = "Play";
+    return toFrame(update);
+}
+
+// She plays it: like in MTGO, the card gets a new id and the old one goes away.
+Bytes islandPlayedFrame(std::uint64_t sequence) {
+    protocol::UpdateT update;
+    update.sequence = sequence;
+    update.removed_card_ids = {10};
+    update.cards.push_back(makeCard(11, 10, protocol::Zone::Battlefield));
+    return toFrame(update);
 }
 
 void readsFramesSplitAnywhere() {
     Bytes stream = snapshotFrame(1);
-    const Bytes delta = cardPlayedFrame(2);
-    stream.insert(stream.end(), delta.begin(), delta.end());
+    const Bytes islandPlayed = islandPlayedFrame(2);
+    stream.insert(stream.end(), islandPlayed.begin(), islandPlayed.end());
 
     haste::FrameReader frameReader;
     haste::GameState gameState;
@@ -60,33 +84,50 @@ void readsFramesSplitAnywhere() {
         frameReader.append({&byte, 1});
         while (const protocol::Envelope* envelope = frameReader.next()) {
             ++messageCount;
-            if (const protocol::Snapshot* snapshot = envelope->message_as_Snapshot()) {
-                gameState.apply(*snapshot);
-                CHECK(gameState.cards().at(10).zone == protocol::Zone::Hand);
-            } else {
-                CHECK(gameState.apply(*envelope->message_as_Delta()));
+            CHECK(gameState.apply(*envelope->message_as_Update()));
+            if (messageCount == 1) {
+                CHECK(gameState.cardsById().at(10).actions.at(0)->name == "Play");
             }
         }
     }
 
     CHECK(messageCount == 2);
-    CHECK(gameState.cards().size() == 1);
-    CHECK(gameState.cards().at(10).zone == protocol::Zone::Battlefield);
-    CHECK(gameState.cards().at(10).name == "Island");
+    CHECK(gameState.cardsById().size() == 1);
+    CHECK(gameState.cardsById().at(11).source_id == 10);
+    CHECK(gameState.cardsById().at(11).zone == protocol::Zone::Battlefield);
+    CHECK(gameState.game().turn == 3); // not in the second update: it stays
+    CHECK(gameState.playersBySeat().at(1).name == "Alice");
 }
 
-void refusesDeltaAfterGap() {
+void updateReplacesTheWholeCard() {
+    haste::FrameReader frameReader;
+    haste::GameState gameState;
+    frameReader.append(snapshotFrame(1));
+    CHECK(gameState.apply(*frameReader.next()->message_as_Update()));
+
+    protocol::UpdateT update;
+    update.sequence = 2;
+    update.cards.push_back(makeCard(10, 5, protocol::Zone::Hand)); // the same card, with no action any more
+    frameReader.append(toFrame(update));
+    CHECK(gameState.apply(*frameReader.next()->message_as_Update()));
+    CHECK(gameState.cardsById().at(10).actions.empty());
+}
+
+void refusesUpdateAfterGap() {
     haste::FrameReader frameReader;
     haste::GameState gameState;
 
-    frameReader.append(cardPlayedFrame(1));
-    CHECK(!gameState.apply(*frameReader.next()->message_as_Delta())); // no snapshot yet
+    frameReader.append(islandPlayedFrame(1));
+    CHECK(!gameState.apply(*frameReader.next()->message_as_Update())); // no snapshot yet
 
     frameReader.append(snapshotFrame(1));
-    gameState.apply(*frameReader.next()->message_as_Snapshot());
-    frameReader.append(cardPlayedFrame(3));
-    CHECK(!gameState.apply(*frameReader.next()->message_as_Delta()));
-    CHECK(gameState.cards().at(10).zone == protocol::Zone::Hand);
+    CHECK(gameState.apply(*frameReader.next()->message_as_Update()));
+    frameReader.append(islandPlayedFrame(3));
+    CHECK(!gameState.apply(*frameReader.next()->message_as_Update()));
+    CHECK(gameState.cardsById().contains(10)); // a refused update changes nothing
+
+    frameReader.append(snapshotFrame(9));
+    CHECK(gameState.apply(*frameReader.next()->message_as_Update())); // a snapshot is always good
 }
 
 void rejectsCorruptFrames() {
@@ -122,15 +163,13 @@ void readsFramesWrittenByCSharp(const char* path) {
     CHECK(envelope->message_as_Hello()->protocol_version() == static_cast<std::uint16_t>(protocol::ProtocolVersion::Current));
     CHECK(envelope->message_as_Hello()->mtgo_version()->str() == "3.4.1");
 
-    envelope = frameReader.next();
-    CHECK(envelope != nullptr && envelope->message_as_Snapshot() != nullptr);
-    gameState.apply(*envelope->message_as_Snapshot());
-    CHECK(gameState.players().at(1).name == "Zo\xC3\xAB");
-
-    envelope = frameReader.next();
-    CHECK(envelope != nullptr && envelope->message_as_Delta() != nullptr);
-    CHECK(gameState.apply(*envelope->message_as_Delta()));
-    CHECK(gameState.players().at(1).life == 17);
+    for (int updateNumber = 0; updateNumber < 2; ++updateNumber) {
+        envelope = frameReader.next();
+        CHECK(envelope != nullptr && envelope->message_as_Update() != nullptr);
+        CHECK(gameState.apply(*envelope->message_as_Update()));
+    }
+    CHECK(gameState.playersBySeat().at(1).name == "Zo\xC3\xAB");
+    CHECK(gameState.playersBySeat().at(1).life == 17);
     CHECK(frameReader.next() == nullptr);
 }
 
@@ -141,7 +180,8 @@ int main(int argumentCount, char** arguments) {
         readsFramesWrittenByCSharp(arguments[1]);
     } else {
         readsFramesSplitAnywhere();
-        refusesDeltaAfterGap();
+        updateReplacesTheWholeCard();
+        refusesUpdateAfterGap();
         rejectsCorruptFrames();
     }
     std::puts("OK");

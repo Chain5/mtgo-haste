@@ -8,13 +8,14 @@ using FileStream output = File.Create(args[0]);
 
 ProtocolWriter.WriteHello(output, "3.4.1");
 
-FlatBufferBuilder snapshotBuilder = new(256);
-Offset<Player> player = Player.CreatePlayer(snapshotBuilder, 1, snapshotBuilder.CreateString("Zoë"), 20);
-VectorOffset players = Snapshot.CreatePlayersVector(snapshotBuilder, [player]);
-Offset<Snapshot> snapshot = Snapshot.CreateSnapshot(snapshotBuilder, 7, players);
-ProtocolWriter.WriteFrame(output, snapshotBuilder, Message.Snapshot, snapshot.Value);
+WriteLife(sequence: 7, isSnapshot: true, life: 20);
+WriteLife(sequence: 8, isSnapshot: false, life: 17);
 
-FlatBufferBuilder deltaBuilder = new(256);
-Offset<LifeChanged> lifeChanged = LifeChanged.CreateLifeChanged(deltaBuilder, 1, 17);
-Offset<Delta> delta = Delta.CreateDelta(deltaBuilder, 8, Change.LifeChanged, lifeChanged.Value);
-ProtocolWriter.WriteFrame(output, deltaBuilder, Message.Delta, delta.Value);
+void WriteLife(ulong sequence, bool isSnapshot, int life)
+{
+    FlatBufferBuilder builder = new(256);
+    Offset<Player> player = Player.CreatePlayer(builder, seat: 1, nameOffset: builder.CreateString("Zoë"), life: life);
+    VectorOffset players = Update.CreatePlayersVector(builder, [player]);
+    Offset<Update> update = Update.CreateUpdate(builder, sequence, isSnapshot, playersOffset: players);
+    ProtocolWriter.WriteFrame(output, builder, Message.Update, update.Value);
+}

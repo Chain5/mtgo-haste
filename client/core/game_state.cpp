@@ -4,61 +4,36 @@ namespace haste {
 
 namespace protocol = Haste::Protocol;
 
-namespace {
-
-std::string toString(const flatbuffers::String* text) {
-    return text == nullptr ? std::string() : text->str();
-}
-
-} // namespace
-
-void GameState::apply(const protocol::Snapshot& snapshot) {
-    players_.clear();
-    cards_.clear();
-
-    if (snapshot.players() != nullptr) {
-        for (const protocol::Player* player : *snapshot.players()) {
-            players_[player->id()] = Player{toString(player->name()), player->life()};
-        }
-    }
-    if (snapshot.cards() != nullptr) {
-        for (const protocol::Card* card : *snapshot.cards()) {
-            setCard(*card);
-        }
-    }
-
-    sequence_ = snapshot.sequence();
-    hasSnapshot_ = true;
-}
-
-bool GameState::apply(const protocol::Delta& delta) {
-    if (!hasSnapshot_ || delta.sequence() != sequence_ + 1) {
+bool GameState::apply(const protocol::Update& update) {
+    if (update.is_snapshot()) {
+        *this = GameState();
+        hasSnapshot_ = true;
+    } else if (!hasSnapshot_ || update.sequence() != sequence_ + 1) {
         return false;
     }
+    sequence_ = update.sequence();
 
-    switch (delta.change_type()) {
-    case protocol::Change::CardChanged:
-        setCard(*delta.change_as_CardChanged()->card());
-        break;
-    case protocol::Change::LifeChanged: {
-        const protocol::LifeChanged* lifeChanged = delta.change_as_LifeChanged();
-        const auto player = players_.find(lifeChanged->player_id());
-        if (player == players_.end()) {
-            return false;
+    // Each one starts empty: UnPackTo leaves a field the message does not carry as it was.
+    if (update.game() != nullptr) {
+        game_ = protocol::GameInfoT();
+        update.game()->UnPackTo(&game_);
+    }
+    if (update.removed_card_ids() != nullptr) {
+        for (const std::int32_t cardId : *update.removed_card_ids()) {
+            cardsById_.erase(cardId);
         }
-        player->second.life = lifeChanged->life();
-        break;
     }
-    default:
-        return false; // A change this client does not know: only a snapshot can bring it back in line.
+    if (update.players() != nullptr) {
+        for (const protocol::Player* player : *update.players()) {
+            player->UnPackTo(&(playersBySeat_[player->seat()] = protocol::PlayerT()));
+        }
     }
-
-    sequence_ = delta.sequence();
+    if (update.cards() != nullptr) {
+        for (const protocol::Card* card : *update.cards()) {
+            card->UnPackTo(&(cardsById_[card->id()] = protocol::CardT()));
+        }
+    }
     return true;
-}
-
-void GameState::setCard(const protocol::Card& card) {
-    cards_[card.id()] = Card{card.catalog_id(), toString(card.name()), card.owner_id(), card.zone()};
 }
 
 } // namespace haste
