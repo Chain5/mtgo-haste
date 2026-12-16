@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Google.FlatBuffers;
+using Haste.Protocol;
+using WotC.MtGO.Client.Model;
+using WotC.MtGO.Client.Model.Play;
+using ProtocolAction = Haste.Protocol.ActionT;
+
+namespace Haste.Agent;
+
+/// <summary>
+/// Turns one game into protocol updates: the first is a snapshot, the next ones hold only what changed. It never changes
+/// the game, and it never names a card the local player cannot see.
+/// </summary>
+public sealed class GameReader(IGame _game)
+{
+    private readonly FlatBufferBuilder _builder = new(1024);
+    private GameInfoT _gameInfo = new();
+    private byte[] _gameInfoBytes = [];
+    private Dictionary<int, (PlayerT Player, byte[] Bytes)> _players = [];
+    private Dictionary<int, (CardT Card, byte[] Bytes)> _cards = [];
+    private ulong _sequence;
+
+    /// <summary>The whole game as last read, for a client that connects now. The next update follows it.</summary>
+    public UpdateT LastSnapshot() => new()
+    {
+        Sequence = _sequence,
+        IsSnapshot = true,
+        Game = _gameInfo,
+        Players = _players.Values.Select(entry => entry.Player).ToList(),
+        Cards = _cards.Values.Select(entry => entry.Card).ToList(),
+    };
+
+    /// <summary>Null when nothing changed.</summary>
+    // ponytail: reads every card every time (1 ms, 31 at worst). Subscribe to the card events if MTGO stutters.
+    public UpdateT? ReadUpdate()
+    {
+        GameInfoT gameInfo = ReadGameInfo();
+        byte[] gameInfoBytes = ToBytes(GameInfo.Pack(_builder, gameInfo));
+        Dictionary<int, (PlayerT Player, byte[] Bytes)> players = _game.Players.Select(ReadPlayer)
+            .ToDictionary(player => (int)player.Seat, player => (player, ToBytes(Player.Pack(_builder, player))));
+        Dictionary<int, (CardT Card, byte[] Bytes)> cards = [];
+        int nextRevealedId = -1;
+        foreach (IGameCard gameCard in GameCapture.ReadCards(_game))
+        {
+            CardT card = ReadCard(gameCard);
+            card.Id = card.Id >= 0 ? card.Id : nextRevealedId--; // MTGO gives -1 to every revealed card
+            cards[card.Id] = (card, ToBytes(Card.Pack(_builder, card)));
+        }
+
+        UpdateT update = new()
+        {
+            Game = gameInfoBytes.SequenceEqual(_gameInfoBytes) ? null : gameInfo,
+            Players = players.Where(entry => HasChanged(_players, entry.Key, entry.Value.Bytes))
+                .Select(entry => entry.Value.Player).ToList(),
+            Cards = cards.Where(entry => HasChanged(_cards, entry.Key, entry.Value.Bytes)).Select(entry => entry.Value.Card).ToList(),
+            RemovedCardIds = _cards.Keys.Where(cardId => !cards.ContainsKey(cardId)).ToList(),
+        };
+        (_gameInfo, _gameInfoBytes, _players, _cards) = (gameInfo, gameInfoBytes, players, cards);
+        if (update.Game is null && update.Players.Count == 0 && update.Cards.Count == 0 && update.RemovedCardIds.Count == 0)
+        {
+            return null;
+        }
+
+        update.IsSnapshot = _sequence == 0;
+        update.Sequence = ++_sequence;
+        return update;
+    }
+
+    private static bool HasChanged<T>(Dictionary<int, (T, byte[] Bytes)> known, int key, byte[] bytes) =>
+        !known.TryGetValue(key, out (T, byte[] Bytes) last) || !last.Bytes.SequenceEqual(bytes);
+
+    private static byte Seat(IGamePlayer? player) => (byte)(player?.SeatNumber ?? 0);
+
+    // By name and not by number: an MTGO update that inserts a value would silently shift all the others.
+    private static TProtocol ToProtocol<TProtocol>(Enum mtgoValue)
+        where TProtocol : struct =>
+        Enum.TryParse(mtgoValue.ToString(), out TProtocol protocolValue) && Enum.IsDefined(typeof(TProtocol), protocolValue)
+            ? protocolValue
+            : default;
+
+    private byte[] ToBytes<T>(Offset<T> offset)
+        where T : struct
+    {
+        _builder.Finish(offset.Value);
+        byte[] bytes = _builder.SizedByteArray();
+        _builder.Clear();
+        return bytes;
+    }
+
+    private GameInfoT ReadGameInfo() => new()
+    {
+        GameId = _game.Id,
+        Status = ToProtocol<GameStatus>(_game.GameState),
+        IsReplay = _game.IsReplay,
+        Turn = _game.CurrentTurn,
+        Phase = ToProtocol<Phase>(_game.CurrentPhase),
+        ActiveSeat = Seat(_game.ActivePlayer),
+        PrioritySeat = Seat(_game.PriorityPlayer),
+        ClockSeat = Seat(_game.ChessClockRunningPlayer),
+        WinnerSeats = _game.WinningPlayers?.Select(Seat).ToList() ?? [],
+        Prompt = _game.Prompt is not IGamePrompt gamePrompt ? null : new PromptT
+        {
+            Text = gamePrompt.Text,
+            IsMulligan = gamePrompt.IsMulligan,
+            Options = gamePrompt.Options?.Values.SelectMany(gameActions => gameActions).Select(ReadAction).ToList() ?? [],
+        },
+    };
+
+    private static PlayerT ReadPlayer(IGamePlayer gamePlayer) => new()
+    {
+        Seat = Seat(gamePlayer),
+        TargetId = gamePlayer.Id,
+        Name = gamePlayer.User?.Name,
+        IsLocal = gamePlayer.User?.IsMe == true,
+        Life = gamePlayer.Life,
+        HandCount = gamePlayer.HandCount,
+        LibraryCount = gamePlayer.LibraryCount,
+        GraveyardCount = gamePlayer.GraveyardCount,
+        Poison = gamePlayer.PoisonCounterQuantity,
+        Energy = gamePlayer.EnergyCounterQuantity,
+        ClockSeconds = (int)gamePlayer.ChessClock.TotalSeconds,
+        Mana = GameCapture.ReadManaPool(gamePlayer.ManaPool)
+            .Select(manaPoolItem => new ManaT { Color = ToProtocol<Color>(manaPoolItem.Color), Amount = manaPoolItem.Amount })
+            .ToList(),
+    };
+
+    private CardT ReadCard(IGameCard gameCard)
+    {
+        CardT card = new()
+        {
+            Id = gameCard.Id,
+            SourceId = gameCard.SourceId,
+            Zone = ToProtocol<Zone>(gameCard.Zone?.CardZone ?? CardZone.Invalid),
+            ZoneSeat = Seat(gameCard.Zone?.Player),
+            ZoneIndex = gameCard.OrderedZoneIndex,
+            OwnerSeat = Seat(gameCard.Owner),
+            ControllerSeat = Seat(gameCard.Controller),
+            IsFaceDown = gameCard.IsFaceDown,
+            IsTapped = gameCard.IsTapped,
+            IsAttacking = gameCard.IsAttacking,
+            IsBlocking = gameCard.IsBlocking,
+            AttachedToId = gameCard.CardAttachedTo?.Id ?? 0,
+            Counters = [],
+            Associations = [],
+            Actions = [],
+        };
+        if (!GameCapture.CanLocalPlayerSee(_game, gameCard))
+        {
+            card.IsHidden = true;
+            return card;
+        }
+
+        card.CatalogId = gameCard.Definition?.Id ?? 0;
+        card.Name = gameCard.Name;
+        card.Types = gameCard.Types.ToString();
+        card.IsSummoningSick = gameCard.HasSummoningSickness;
+        card.Power = gameCard.Power;
+        card.Toughness = gameCard.Toughness;
+        card.Damage = gameCard.Damage;
+        card.Loyalty = gameCard.Loyalty;
+        card.Counters = gameCard.Counters?
+            .Select(counter => new CounterT { Name = counter.Key.ToString(), Count = counter.Value }).ToList() ?? [];
+        card.Associations = gameCard.Associations?
+            .Where(association => association.AssociatedTarget is not null)
+            .Select(association => new AssociationT
+            {
+                Kind = association.Value.ToString(),
+                TargetId = association.AssociatedTarget.Id,
+            }).ToList() ?? [];
+        card.Actions = gameCard.Actions?.Select(ReadAction).ToList() ?? [];
+        return card;
+    }
+
+    private static ProtocolAction ReadAction(IGameAction gameAction, int index)
+    {
+        ICardAction? cardAction = gameAction as ICardAction;
+        return new ProtocolAction
+        {
+            Id = (uint)index,
+            Name = gameAction.Name,
+            IsDefault = gameAction.IsDefault,
+            IsMana = cardAction?.IsManaAbility ?? false,
+            TargetSets = cardAction?.Targets?.Select(targetSet => new TargetSetT
+            {
+                Text = targetSet.Description,
+                Minimum = targetSet.MinimumTargets,
+                Maximum = targetSet.MaximumTargets,
+                LegalTargetIds = targetSet.LegalTargets?.Select(target => target.Id).ToList() ?? [],
+            }).ToList() ?? [],
+        };
+    }
+}

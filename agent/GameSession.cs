@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Threading;
+using Haste.Protocol;
+using WotC.MtGO.Client.Model.Play;
+
+namespace Haste.Agent;
+
+/// <summary>
+/// Follows one game: sends every change to the client, and writes it to %LOCALAPPDATA%\Haste\recordings. MTGO raises the
+/// events of a game on its UI thread, and everything here runs there.
+/// </summary>
+internal sealed class GameSession(IGame _game)
+{
+    // ponytail: the client sees one game at a time, the first still being played. Add a choice if somebody plays two.
+    private static GameSession? _current;
+
+    private readonly GameCapture _gameCapture = new(_game);
+    private readonly GameReader _gameReader = new(_game);
+    private readonly Stopwatch _clock = new();
+    private StreamWriter? _captureWriter;
+    private FileStream? _frameWriter;
+    private bool _isClosed;
+    private bool _isReadPending;
+
+    /// <summary>For a client that has just connected.</summary>
+    public static void SendSnapshot()
+    {
+        if (_current is not null)
+        {
+            PipeServer.Send(ProtocolWriter.ToFrame(_current._gameReader.LastSnapshot()));
+        }
+    }
+
+    public void Start()
+    {
+        _game.GameChanged += (_, _) => OnEvent(nameof(_game.GameChanged));
+        _game.GameStateChanged += (_, _) => OnEvent(nameof(_game.GameStateChanged));
+        _game.PromptChanged += (_, _) => OnEvent(nameof(_game.PromptChanged));
+        _game.ActivePlayerChanged += (_, _) => OnEvent(nameof(_game.ActivePlayerChanged));
+        _game.PriorityPlayerChanged += (_, _) => OnEvent(nameof(_game.PriorityPlayerChanged));
+        _game.CurrentPhaseChanged += (_, _) => OnEvent(nameof(_game.CurrentPhaseChanged));
+        _game.CurrentTurnChanged += (_, _) => OnEvent(nameof(_game.CurrentTurnChanged));
+        _game.ChessClockRunningPlayerChanged += (_, _) => OnEvent(nameof(_game.ChessClockRunningPlayerChanged));
+        _game.CurrentAnimationChanged += (_, _) => OnEvent(nameof(_game.CurrentAnimationChanged));
+        _game.PlayersReordered += (_, _) => OnEvent(nameof(_game.PlayersReordered));
+        _game.IsSpecialStepChanged += (_, _) => OnEvent(nameof(_game.IsSpecialStepChanged));
+        _game.GameActionPerformed += (_, _) => OnEvent(nameof(_game.GameActionPerformed));
+        OnEvent("Started");
+    }
+
+    private void OnEvent(string eventName) => AgentLog.Guard(() =>
+    {
+        if (!IsFollowing())
+        {
+            return;
+        }
+
+        WriteLine(new() { ["event"] = eventName, ["ms"] = _clock.ElapsedMilliseconds });
+
+        // One reading for a burst of events, after MTGO has finished applying them.
+        if (!_isReadPending)
+        {
+            _isReadPending = true;
+            Application.Current.Dispatcher.BeginInvoke(new System.Action(() => AgentLog.Guard(ReadChanges)));
+        }
+    });
+
+    // MTGO lists the games of every open match, and who plays is known only after a few events: each one asks again.
+    private bool IsFollowing()
+    {
+        if (_captureWriter is null && !_isClosed && (_game.IsReplay || GameCapture.FindLocalPlayer(_game) is not null))
+        {
+            string folder = Path.Combine(AgentLog.Folder, "recordings");
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss}-game{_game.Id}");
+            _frameWriter = File.Create(path + ".frames");
+            _captureWriter = new StreamWriter(path + ".jsonl") { AutoFlush = true };
+            _clock.Start();
+            AgentLog.Write($"Following {path}");
+        }
+        return _captureWriter is not null;
+    }
+
+    private void ReadChanges()
+    {
+        _isReadPending = false;
+        if (_captureWriter is null)
+        {
+            return;
+        }
+
+        // The client first: it is the one that is waiting.
+        var readClock = Stopwatch.StartNew();
+        UpdateT? update = _gameReader.ReadUpdate();
+        double readMs = readClock.Elapsed.TotalMilliseconds;
+        if (update is not null)
+        {
+            Publish(update);
+        }
+
+        foreach (string change in _gameCapture.ReadChanges())
+        {
+            _captureWriter.WriteLine(change);
+        }
+        WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
+
+        if (_game.GameState == WotC.MtGO.Client.Model.Play.GameState.Finished)
+        {
+            Close();
+        }
+    }
+
+    private void Publish(UpdateT update)
+    {
+        update.ElapsedMs = (uint)_clock.ElapsedMilliseconds;
+        byte[] frame = ProtocolWriter.ToFrame(update);
+        _frameWriter!.Write(frame, 0, frame.Length);
+        _frameWriter.Flush();
+
+        if (_current is null || _current._isClosed)
+        {
+            _current = this;
+            SendSnapshot(); // The update may not be the first of this game: the snapshot already includes it.
+        }
+        else if (_current == this)
+        {
+            PipeServer.Send(frame);
+        }
+    }
+
+    private void WriteLine(Dictionary<string, object?> line) => _captureWriter!.WriteLine(JsonSerializer.Serialize(line));
+
+    private void Close()
+    {
+        _isClosed = true;
+        _captureWriter?.Dispose();
+        _captureWriter = null;
+        _frameWriter?.Dispose();
+        _frameWriter = null;
+    }
+}

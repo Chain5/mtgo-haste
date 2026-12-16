@@ -8,7 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../../agent/GameCapture.cs;../../agent/AgentLog.cs" LinkBase="Agent" />
+    <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
+    <Compile Include="../../protocol/generated/csharp/*.cs" LinkBase="Protocol" />
+    <Compile Include="../../agent/GameCapture.cs;../../agent/GameReader.cs;../../agent/AgentLog.cs" LinkBase="Agent" />
     <Reference Include="WotC.MtGO.Client.Model.Reference" HintPath="../../external/mtgo/WotC.MtGO.Client.Model.Reference.dll" />
     <Reference Include="Mtgo.Shared.Parser.Attributes" HintPath="../../external/mtgo/Mtgo.Shared.Parser.Attributes.dll" />
   </ItemGroup>

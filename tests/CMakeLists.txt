@@ -15,5 +15,5 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/external/mtgo)
   # The agent's log goes here instead of the developer's home.
   set_tests_properties(agent PROPERTIES ENVIRONMENT XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR})
 else()
-  message(WARNING "external/mtgo is missing (see README.md): the agent is not tested")
+  message(WARNING "external/mtgo (the .dll files of an MTGO installation) is missing: the agent is not tested")
 endif()

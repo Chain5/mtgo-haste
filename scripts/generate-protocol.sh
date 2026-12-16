@@ -9,4 +9,4 @@ cmake --build build/linux-debug --target flatc
 flatc=build/linux-debug/_deps/flatbuffers-build/flatc
 rm -rf protocol/generated
 "$flatc" --cpp --scoped-enums --gen-object-api --filename-suffix _generated -o protocol/generated/cpp protocol/haste.fbs
-"$flatc" --csharp --gen-onefile -o protocol/generated/csharp protocol/haste.fbs
+"$flatc" --csharp --gen-onefile --gen-object-api -o protocol/generated/csharp protocol/haste.fbs

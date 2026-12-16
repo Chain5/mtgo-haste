@@ -1,7 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
 using System.IO.Pipes;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using Haste.Protocol;
 
 namespace Haste.Agent;
 
@@ -9,7 +14,9 @@ namespace Haste.Agent;
 internal static class PipeServer
 {
     private const string PipeName = "__haste";
+    private const int MaxWaitingFrames = 1024;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+    private static volatile BlockingCollection<byte[]>? _outgoingFrames;
 
     public static void Run()
     {
@@ -31,14 +38,64 @@ internal static class PipeServer
         }
     }
 
+    /// <summary>
+    /// Never waits, so MTGO never does. With no client the frame is dropped; with a client that is stuck too, and it will
+    /// notice the missing number.
+    /// </summary>
+    public static void Send(byte[] frame)
+    {
+        try
+        {
+            _outgoingFrames?.TryAdd(frame);
+        }
+        catch (InvalidOperationException)
+        {
+            // The client left in this very moment.
+        }
+    }
+
     private static void Serve(NamedPipeServerStream pipe)
     {
-        ProtocolWriter.WriteHello(pipe, Process.GetCurrentProcess().MainModule.FileVersionInfo.FileVersion ?? "");
-
-        // Phase 0 has no incoming messages yet: read only to notice the client leaving.
-        byte[] discarded = new byte[256];
-        while (pipe.Read(discarded, 0, discarded.Length) > 0)
+        BlockingCollection<byte[]> outgoingFrames = new(MaxWaitingFrames);
+        outgoingFrames.Add(ProtocolWriter.ToFrame(new HelloT
         {
+            ProtocolVersion = (ushort)ProtocolVersion.Current,
+            MtgoVersion = Process.GetCurrentProcess().MainModule.FileVersionInfo.FileVersion ?? "",
+        }));
+        _outgoingFrames = outgoingFrames;
+        Application.Current.Dispatcher.BeginInvoke(new System.Action(() => AgentLog.Guard(GameSession.SendSnapshot)));
+
+        // The client sends nothing yet: this read ends when it leaves.
+        Task.Run(() =>
+        {
+            try
+            {
+                byte[] discarded = new byte[256];
+                while (pipe.Read(discarded, 0, discarded.Length) > 0)
+                {
+                }
+            }
+            catch (Exception)
+            {
+                // The pipe broke: the same as leaving.
+            }
+            outgoingFrames.CompleteAdding();
+        });
+
+        try
+        {
+            foreach (byte[] frame in outgoingFrames.GetConsumingEnumerable())
+            {
+                pipe.Write(frame, 0, frame.Length);
+            }
+        }
+        catch (IOException)
+        {
+            // The client left while a frame was on its way.
+        }
+        finally
+        {
+            _outgoingFrames = null;
         }
     }
 }

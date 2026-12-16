@@ -1,0 +1,216 @@
+#include "core/table_layout.h"
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <unordered_map>
+
+namespace haste {
+
+namespace protocol = Haste::Protocol;
+
+namespace {
+
+constexpr float CardRatio = 63.0F / 88.0F;
+constexpr float Margin = 8;
+constexpr float AttachmentOffset = 0.18F; // of the card's height: the name of the card behind stays readable
+
+using Cards = std::vector<const protocol::CardT*>;
+
+// The rows of the battlefield and the other places a card can be in, for one player.
+struct Side {
+    Cards creatures;
+    Cards others;
+    Cards graveyard;
+    Cards exile;
+};
+
+bool contains(const std::string& text, const char* word) {
+    return text.find(word) != std::string::npos;
+}
+
+Rect inset(const Rect& rect) {
+    return {rect.x + Margin, rect.y + Margin, rect.width - 2 * Margin, rect.height - 2 * Margin};
+}
+
+class Placer {
+public:
+    Placer(std::vector<CardPlacement>& placements, const std::unordered_map<std::int32_t, Cards>& attachments)
+        : placements_(placements), attachments_(attachments) {}
+
+    // Side by side and centered; when they do not fit, they overlap. A slot is as wide as a tapped card if one is tapped.
+    void placeRow(const Cards& cards, const Rect& area) {
+        if (cards.empty()) {
+            return;
+        }
+        const float cardHeight = std::min(area.height, area.width / CardRatio);
+        const float cardWidth = cardHeight * CardRatio;
+        const bool hasTapped = std::ranges::any_of(cards, &protocol::CardT::is_tapped);
+        const float slotWidth = std::min(hasTapped ? cardHeight : cardWidth, area.width);
+        const auto gapCount = static_cast<float>(cards.size() - 1);
+        const float step = gapCount == 0 ? 0 : std::min(slotWidth + Margin, (area.width - slotWidth) / gapCount);
+
+        float x = area.x + (area.width - step * gapCount) / 2;
+        for (const protocol::CardT* card : cards) {
+            place(*card, {x, area.y + area.height / 2, cardWidth, cardHeight});
+            x += step;
+        }
+    }
+
+    // All in the same place, the last one on top.
+    void placePile(const Cards& cards, const Rect& area) {
+        const float cardHeight = std::min(area.height, area.width / CardRatio);
+        for (const protocol::CardT* card : cards) {
+            placements_.push_back(
+                {card->id, area.x + area.width / 2, area.y + area.height / 2, cardHeight * CardRatio, cardHeight, false});
+        }
+    }
+
+    // One above the other, the newest in front and lowest.
+    void placeColumn(const Cards& cards, const Rect& area) {
+        if (cards.empty()) {
+            return;
+        }
+        const float cardWidth = std::min(area.width, area.height * 0.6F * CardRatio);
+        const float cardHeight = cardWidth / CardRatio;
+        const auto gapCount = static_cast<float>(cards.size() - 1);
+        const float step = gapCount == 0 ? 0 : std::min(cardHeight * 0.3F, (area.height - cardHeight) / gapCount);
+        float y = area.y + cardHeight / 2;
+        for (const protocol::CardT* card : cards) {
+            placements_.push_back({card->id, area.x + area.width / 2, y, cardWidth, cardHeight, false});
+            y += step;
+        }
+    }
+
+private:
+    // What is attached to a card goes behind it and peeks out above.
+    void place(const protocol::CardT& card, const Rect& centered) {
+        const auto attachments = attachments_.find(card.id);
+        if (attachments != attachments_.end()) {
+            auto position = static_cast<float>(attachments->second.size());
+            for (const protocol::CardT* attachment : attachments->second) {
+                placements_.push_back({attachment->id, centered.x, centered.y - position * AttachmentOffset * centered.height,
+                                       centered.width, centered.height, attachment->is_tapped});
+                --position;
+            }
+        }
+        placements_.push_back({card.id, centered.x, centered.y, centered.width, centered.height, card.is_tapped});
+    }
+
+    std::vector<CardPlacement>& placements_;
+    const std::unordered_map<std::int32_t, Cards>& attachments_;
+};
+
+} // namespace
+
+TableLayout layoutTable(const GameState& gameState, float width, float height) {
+    const float leftWidth = width * 0.14F;
+    const float rightWidth = width * 0.2F;
+    const float centerWidth = width - leftWidth - rightWidth;
+    const float handHeight = height * 0.22F;
+    const float rowHeight = (height - handHeight) / 4;
+    const float panelHeight = height * 0.18F;
+
+    TableLayout layout;
+    layout.opponentPanel = inset({0, 0, leftWidth, panelHeight});
+    layout.localPanel = inset({0, height - panelHeight, leftWidth, panelHeight});
+    layout.stackArea = inset({width - rightWidth, 0, rightWidth, height * 0.45F});
+    layout.promptArea = inset({width - rightWidth, height * 0.6F, rightWidth, height * 0.4F});
+
+    std::uint8_t localSeat = 1; // in a replay nobody is local: the first player sits at the bottom
+    for (const auto& [seat, player] : gameState.playersBySeat()) {
+        if (player.is_local) {
+            localSeat = seat;
+        }
+    }
+
+    // A map is in id order, so a card keeps its place in the row while the others come and go.
+    std::map<std::int32_t, const protocol::CardT*> cardsInOrder;
+    for (const auto& [cardId, card] : gameState.cardsById()) {
+        cardsInOrder.emplace(cardId, &card);
+    }
+
+    Side opponent;
+    Side local;
+    Cards hand;
+    Cards stack;
+    Cards revealed; // MTGO leaves them there for many turns: small and out of the way
+    Cards shown; // what the player has to look at now: scry, search, piles
+    std::unordered_map<std::int32_t, Cards> attachments;
+    for (const auto& [cardId, card] : cardsInOrder) {
+        Side& controllerSide = card->controller_seat == localSeat ? local : opponent;
+        Side& zoneSide = card->zone_seat == localSeat ? local : opponent;
+        switch (card->zone) {
+        case protocol::Zone::Battlefield: {
+            const auto host = cardsInOrder.find(card->attached_to_id);
+            if (host != cardsInOrder.end() && host->second->zone == protocol::Zone::Battlefield
+                && host->second->attached_to_id == 0) {
+                attachments[host->first].push_back(card);
+            } else if (contains(card->types, "Creature") || card->is_face_down) {
+                controllerSide.creatures.push_back(card);
+            } else {
+                controllerSide.others.push_back(card);
+            }
+            break;
+        }
+        case protocol::Zone::Hand:
+            if (card->zone_seat == localSeat) {
+                hand.push_back(card);
+            } else {
+                shown.push_back(card); // MTGO has the opponent's hand only when it is shown to the player
+            }
+            break;
+        case protocol::Zone::LocalExileCanBePlayed:
+            hand.push_back(card);
+            break;
+        case protocol::Zone::Graveyard:
+            zoneSide.graveyard.push_back(card);
+            break;
+        case protocol::Zone::Exile:
+        case protocol::Zone::OpponentExileCanBePlayed:
+            zoneSide.exile.push_back(card);
+            break;
+        case protocol::Zone::Stack:
+        case protocol::Zone::LocalTriggers:
+        case protocol::Zone::OpponentTriggers:
+            stack.push_back(card);
+            break;
+        case protocol::Zone::Library:
+            shown.push_back(card);
+            break;
+        case protocol::Zone::Revealed:
+            revealed.push_back(card);
+            break;
+        case protocol::Zone::Aside:
+        case protocol::Zone::Pile1:
+        case protocol::Zone::Pile2:
+        case protocol::Zone::Pile3:
+            shown.push_back(card);
+            break;
+        default:
+            // ponytail: commanders, emblems, planes and the sideboard are not drawn. Add them with the formats that need them.
+            break;
+        }
+    }
+
+    Placer placer(layout.cards, attachments);
+    const auto row = [&](float y) { return inset({leftWidth, y, centerWidth, rowHeight}); };
+    placer.placeRow(opponent.others, row(0));
+    placer.placeRow(opponent.creatures, row(rowHeight));
+    placer.placeRow(local.creatures, row(2 * rowHeight));
+    placer.placeRow(local.others, row(3 * rowHeight));
+
+    const float pileHeight = (height - 2 * panelHeight) / 2;
+    placer.placePile(opponent.graveyard, inset({0, panelHeight, leftWidth / 2, pileHeight}));
+    placer.placePile(opponent.exile, inset({leftWidth / 2, panelHeight, leftWidth / 2, pileHeight}));
+    placer.placePile(local.graveyard, inset({0, panelHeight + pileHeight, leftWidth / 2, pileHeight}));
+    placer.placePile(local.exile, inset({leftWidth / 2, panelHeight + pileHeight, leftWidth / 2, pileHeight}));
+
+    placer.placeRow(hand, inset({leftWidth, height - handHeight, centerWidth, handHeight}));
+    placer.placeColumn(stack, layout.stackArea);
+    placer.placeRow(revealed, inset({width - rightWidth, height * 0.45F, rightWidth, height * 0.15F}));
+    placer.placeRow(shown, inset({leftWidth, height * 0.3F, centerWidth, height * 0.3F}));
+    return layout;
+}
+
+} // namespace haste

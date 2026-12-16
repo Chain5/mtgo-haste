@@ -19,7 +19,7 @@
     <Reference Include="PresentationCore" />
     <Reference Include="WindowsBase" />
     <Reference Include="System.Xaml" />
-    <!-- MTGO's own copies, already loaded in its process. README.md says how to get external/mtgo. -->
+    <!-- MTGO's own copies, already loaded in its process. external/mtgo holds the .dll files of an MTGO installation. -->
     <Reference Include="WotC.MtGO.Client.Common" HintPath="../external/mtgo/WotC.MtGO.Client.Common.dll" Private="false" />
     <Reference Include="WotC.MtGO.Client.Model.Reference" HintPath="../external/mtgo/WotC.MtGO.Client.Model.Reference.dll" Private="false" />
     <Reference Include="Mtgo.Shared.Parser.Attributes" HintPath="../external/mtgo/Mtgo.Shared.Parser.Attributes.dll" Private="false" />

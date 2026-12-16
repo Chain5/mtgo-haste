@@ -60,10 +60,6 @@ struct Update;
 struct UpdateBuilder;
 struct UpdateT;
 
-struct SnapshotRequest;
-struct SnapshotRequestBuilder;
-struct SnapshotRequestT;
-
 struct Envelope;
 struct EnvelopeBuilder;
 struct EnvelopeT;
@@ -336,34 +332,31 @@ enum class Message : uint8_t {
   NONE = 0,
   Hello = 1,
   Update = 2,
-  SnapshotRequest = 3,
   MIN = NONE,
-  MAX = SnapshotRequest
+  MAX = Update
 };
 
-inline const Message (&EnumValuesMessage())[4] {
+inline const Message (&EnumValuesMessage())[3] {
   static const Message values[] = {
     Message::NONE,
     Message::Hello,
-    Message::Update,
-    Message::SnapshotRequest
+    Message::Update
   };
   return values;
 }
 
 inline const char * const *EnumNamesMessage() {
-  static const char * const names[5] = {
+  static const char * const names[4] = {
     "NONE",
     "Hello",
     "Update",
-    "SnapshotRequest",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameMessage(Message e) {
-  if (::flatbuffers::IsOutRange(e, Message::NONE, Message::SnapshotRequest)) return "";
+  if (::flatbuffers::IsOutRange(e, Message::NONE, Message::Update)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesMessage()[index];
 }
@@ -380,10 +373,6 @@ template<> struct MessageTraits<Haste::Protocol::Update> {
   static const Message enum_value = Message::Update;
 };
 
-template<> struct MessageTraits<Haste::Protocol::SnapshotRequest> {
-  static const Message enum_value = Message::SnapshotRequest;
-};
-
 template<typename T> struct MessageUnionTraits {
   static const Message enum_value = Message::NONE;
 };
@@ -394,10 +383,6 @@ template<> struct MessageUnionTraits<Haste::Protocol::HelloT> {
 
 template<> struct MessageUnionTraits<Haste::Protocol::UpdateT> {
   static const Message enum_value = Message::Update;
-};
-
-template<> struct MessageUnionTraits<Haste::Protocol::SnapshotRequestT> {
-  static const Message enum_value = Message::SnapshotRequest;
 };
 
 struct MessageUnion {
@@ -445,14 +430,6 @@ struct MessageUnion {
   const Haste::Protocol::UpdateT *AsUpdate() const {
     return type == Message::Update ?
       reinterpret_cast<const Haste::Protocol::UpdateT *>(value) : nullptr;
-  }
-  Haste::Protocol::SnapshotRequestT *AsSnapshotRequest() {
-    return type == Message::SnapshotRequest ?
-      reinterpret_cast<Haste::Protocol::SnapshotRequestT *>(value) : nullptr;
-  }
-  const Haste::Protocol::SnapshotRequestT *AsSnapshotRequest() const {
-    return type == Message::SnapshotRequest ?
-      reinterpret_cast<const Haste::Protocol::SnapshotRequestT *>(value) : nullptr;
   }
 };
 
@@ -1853,6 +1830,7 @@ inline ::flatbuffers::Offset<Card> CreateCardDirect(
 struct UpdateT : public ::flatbuffers::NativeTable {
   typedef Update TableType;
   uint64_t sequence = 0;
+  uint32_t elapsed_ms = 0;
   bool is_snapshot = false;
   std::unique_ptr<Haste::Protocol::GameInfoT> game{};
   std::vector<std::unique_ptr<Haste::Protocol::PlayerT>> players{};
@@ -1869,14 +1847,18 @@ struct Update FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef UpdateBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_SEQUENCE = 4,
-    VT_IS_SNAPSHOT = 6,
-    VT_GAME = 8,
-    VT_PLAYERS = 10,
-    VT_CARDS = 12,
-    VT_REMOVED_CARD_IDS = 14
+    VT_ELAPSED_MS = 6,
+    VT_IS_SNAPSHOT = 8,
+    VT_GAME = 10,
+    VT_PLAYERS = 12,
+    VT_CARDS = 14,
+    VT_REMOVED_CARD_IDS = 16
   };
   uint64_t sequence() const {
     return GetField<uint64_t>(VT_SEQUENCE, 0);
+  }
+  uint32_t elapsed_ms() const {
+    return GetField<uint32_t>(VT_ELAPSED_MS, 0);
   }
   bool is_snapshot() const {
     return GetField<uint8_t>(VT_IS_SNAPSHOT, 0) != 0;
@@ -1896,6 +1878,7 @@ struct Update FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint64_t>(verifier, VT_SEQUENCE, 8) &&
+           VerifyField<uint32_t>(verifier, VT_ELAPSED_MS, 4) &&
            VerifyField<uint8_t>(verifier, VT_IS_SNAPSHOT, 1) &&
            VerifyOffset(verifier, VT_GAME) &&
            verifier.VerifyTable(game()) &&
@@ -1920,6 +1903,9 @@ struct UpdateBuilder {
   ::flatbuffers::uoffset_t start_;
   void add_sequence(uint64_t sequence) {
     fbb_.AddElement<uint64_t>(Update::VT_SEQUENCE, sequence, 0);
+  }
+  void add_elapsed_ms(uint32_t elapsed_ms) {
+    fbb_.AddElement<uint32_t>(Update::VT_ELAPSED_MS, elapsed_ms, 0);
   }
   void add_is_snapshot(bool is_snapshot) {
     fbb_.AddElement<uint8_t>(Update::VT_IS_SNAPSHOT, static_cast<uint8_t>(is_snapshot), 0);
@@ -1950,6 +1936,7 @@ struct UpdateBuilder {
 inline ::flatbuffers::Offset<Update> CreateUpdate(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t sequence = 0,
+    uint32_t elapsed_ms = 0,
     bool is_snapshot = false,
     ::flatbuffers::Offset<Haste::Protocol::GameInfo> game = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Player>>> players = 0,
@@ -1961,6 +1948,7 @@ inline ::flatbuffers::Offset<Update> CreateUpdate(
   builder_.add_cards(cards);
   builder_.add_players(players);
   builder_.add_game(game);
+  builder_.add_elapsed_ms(elapsed_ms);
   builder_.add_is_snapshot(is_snapshot);
   return builder_.Finish();
 }
@@ -1968,6 +1956,7 @@ inline ::flatbuffers::Offset<Update> CreateUpdate(
 inline ::flatbuffers::Offset<Update> CreateUpdateDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint64_t sequence = 0,
+    uint32_t elapsed_ms = 0,
     bool is_snapshot = false,
     ::flatbuffers::Offset<Haste::Protocol::GameInfo> game = 0,
     std::vector<::flatbuffers::Offset<Haste::Protocol::Player>> *players = nullptr,
@@ -1979,6 +1968,7 @@ inline ::flatbuffers::Offset<Update> CreateUpdateDirect(
   return Haste::Protocol::CreateUpdate(
       _fbb,
       sequence,
+      elapsed_ms,
       is_snapshot,
       game,
       players__,
@@ -1987,45 +1977,6 @@ inline ::flatbuffers::Offset<Update> CreateUpdateDirect(
 }
 
 ::flatbuffers::Offset<Update> CreateUpdate(::flatbuffers::FlatBufferBuilder &_fbb, const UpdateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
-struct SnapshotRequestT : public ::flatbuffers::NativeTable {
-  typedef SnapshotRequest TableType;
-};
-
-struct SnapshotRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef SnapshotRequestT NativeTableType;
-  typedef SnapshotRequestBuilder Builder;
-  bool Verify(::flatbuffers::Verifier &verifier) const {
-    return VerifyTableStart(verifier) &&
-           verifier.EndTable();
-  }
-  SnapshotRequestT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(SnapshotRequestT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<SnapshotRequest> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SnapshotRequestT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct SnapshotRequestBuilder {
-  typedef SnapshotRequest Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  explicit SnapshotRequestBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<SnapshotRequest> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<SnapshotRequest>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<SnapshotRequest> CreateSnapshotRequest(
-    ::flatbuffers::FlatBufferBuilder &_fbb) {
-  SnapshotRequestBuilder builder_(_fbb);
-  return builder_.Finish();
-}
-
-::flatbuffers::Offset<SnapshotRequest> CreateSnapshotRequest(::flatbuffers::FlatBufferBuilder &_fbb, const SnapshotRequestT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct EnvelopeT : public ::flatbuffers::NativeTable {
   typedef Envelope TableType;
@@ -2052,9 +2003,6 @@ struct Envelope FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const Haste::Protocol::Update *message_as_Update() const {
     return message_type() == Haste::Protocol::Message::Update ? static_cast<const Haste::Protocol::Update *>(message()) : nullptr;
   }
-  const Haste::Protocol::SnapshotRequest *message_as_SnapshotRequest() const {
-    return message_type() == Haste::Protocol::Message::SnapshotRequest ? static_cast<const Haste::Protocol::SnapshotRequest *>(message()) : nullptr;
-  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_MESSAGE_TYPE, 1) &&
@@ -2073,10 +2021,6 @@ template<> inline const Haste::Protocol::Hello *Envelope::message_as<Haste::Prot
 
 template<> inline const Haste::Protocol::Update *Envelope::message_as<Haste::Protocol::Update>() const {
   return message_as_Update();
-}
-
-template<> inline const Haste::Protocol::SnapshotRequest *Envelope::message_as<Haste::Protocol::SnapshotRequest>() const {
-  return message_as_SnapshotRequest();
 }
 
 struct EnvelopeBuilder {
@@ -2692,6 +2636,7 @@ inline ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &
 
 inline UpdateT::UpdateT(const UpdateT &o)
       : sequence(o.sequence),
+        elapsed_ms(o.elapsed_ms),
         is_snapshot(o.is_snapshot),
         game((o.game) ? new Haste::Protocol::GameInfoT(*o.game) : nullptr),
         removed_card_ids(o.removed_card_ids) {
@@ -2703,6 +2648,7 @@ inline UpdateT::UpdateT(const UpdateT &o)
 
 inline UpdateT &UpdateT::operator=(UpdateT o) FLATBUFFERS_NOEXCEPT {
   std::swap(sequence, o.sequence);
+  std::swap(elapsed_ms, o.elapsed_ms);
   std::swap(is_snapshot, o.is_snapshot);
   std::swap(game, o.game);
   std::swap(players, o.players);
@@ -2721,6 +2667,7 @@ inline void Update::UnPackTo(UpdateT *_o, const ::flatbuffers::resolver_function
   (void)_o;
   (void)_resolver;
   { auto _e = sequence(); _o->sequence = _e; }
+  { auto _e = elapsed_ms(); _o->elapsed_ms = _e; }
   { auto _e = is_snapshot(); _o->is_snapshot = _e; }
   { auto _e = game(); if (_e) { if(_o->game) { _e->UnPackTo(_o->game.get(), _resolver); } else { _o->game = std::unique_ptr<Haste::Protocol::GameInfoT>(_e->UnPack(_resolver)); } } else if (_o->game) { _o->game.reset(); } }
   { auto _e = players(); if (_e) { _o->players.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->players[_i]) { _e->Get(_i)->UnPackTo(_o->players[_i].get(), _resolver); } else { _o->players[_i] = std::unique_ptr<Haste::Protocol::PlayerT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->players.resize(0); } }
@@ -2737,6 +2684,7 @@ inline ::flatbuffers::Offset<Update> CreateUpdate(::flatbuffers::FlatBufferBuild
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const UpdateT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _sequence = _o->sequence;
+  auto _elapsed_ms = _o->elapsed_ms;
   auto _is_snapshot = _o->is_snapshot;
   auto _game = _o->game ? CreateGameInfo(_fbb, _o->game.get(), _rehasher) : 0;
   auto _players = _o->players.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Player>> (_o->players.size(), [](size_t i, _VectorArgs *__va) { return CreatePlayer(*__va->__fbb, __va->__o->players[i].get(), __va->__rehasher); }, &_va ) : 0;
@@ -2745,34 +2693,12 @@ inline ::flatbuffers::Offset<Update> CreateUpdate(::flatbuffers::FlatBufferBuild
   return Haste::Protocol::CreateUpdate(
       _fbb,
       _sequence,
+      _elapsed_ms,
       _is_snapshot,
       _game,
       _players,
       _cards,
       _removed_card_ids);
-}
-
-inline SnapshotRequestT *SnapshotRequest::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::unique_ptr<SnapshotRequestT>(new SnapshotRequestT());
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void SnapshotRequest::UnPackTo(SnapshotRequestT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-}
-
-inline ::flatbuffers::Offset<SnapshotRequest> SnapshotRequest::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SnapshotRequestT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return CreateSnapshotRequest(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<SnapshotRequest> CreateSnapshotRequest(::flatbuffers::FlatBufferBuilder &_fbb, const SnapshotRequestT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SnapshotRequestT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  return Haste::Protocol::CreateSnapshotRequest(
-      _fbb);
 }
 
 inline EnvelopeT *Envelope::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -2817,10 +2743,6 @@ inline bool VerifyMessage(::flatbuffers::Verifier &verifier, const void *obj, Me
       auto ptr = reinterpret_cast<const Haste::Protocol::Update *>(obj);
       return verifier.VerifyTable(ptr);
     }
-    case Message::SnapshotRequest: {
-      auto ptr = reinterpret_cast<const Haste::Protocol::SnapshotRequest *>(obj);
-      return verifier.VerifyTable(ptr);
-    }
     default: return true;
   }
 }
@@ -2848,10 +2770,6 @@ inline void *MessageUnion::UnPack(const void *obj, Message type, const ::flatbuf
       auto ptr = reinterpret_cast<const Haste::Protocol::Update *>(obj);
       return ptr->UnPack(resolver);
     }
-    case Message::SnapshotRequest: {
-      auto ptr = reinterpret_cast<const Haste::Protocol::SnapshotRequest *>(obj);
-      return ptr->UnPack(resolver);
-    }
     default: return nullptr;
   }
 }
@@ -2867,10 +2785,6 @@ inline ::flatbuffers::Offset<void> MessageUnion::Pack(::flatbuffers::FlatBufferB
       auto ptr = reinterpret_cast<const Haste::Protocol::UpdateT *>(value);
       return CreateUpdate(_fbb, ptr, _rehasher).Union();
     }
-    case Message::SnapshotRequest: {
-      auto ptr = reinterpret_cast<const Haste::Protocol::SnapshotRequestT *>(value);
-      return CreateSnapshotRequest(_fbb, ptr, _rehasher).Union();
-    }
     default: return 0;
   }
 }
@@ -2883,10 +2797,6 @@ inline MessageUnion::MessageUnion(const MessageUnion &u) : type(u.type), value(n
     }
     case Message::Update: {
       value = new Haste::Protocol::UpdateT(*reinterpret_cast<Haste::Protocol::UpdateT *>(u.value));
-      break;
-    }
-    case Message::SnapshotRequest: {
-      value = new Haste::Protocol::SnapshotRequestT(*reinterpret_cast<Haste::Protocol::SnapshotRequestT *>(u.value));
       break;
     }
     default:
@@ -2903,11 +2813,6 @@ inline void MessageUnion::Reset() {
     }
     case Message::Update: {
       auto ptr = reinterpret_cast<Haste::Protocol::UpdateT *>(value);
-      delete ptr;
-      break;
-    }
-    case Message::SnapshotRequest: {
-      auto ptr = reinterpret_cast<Haste::Protocol::SnapshotRequestT *>(value);
       delete ptr;
       break;
     }

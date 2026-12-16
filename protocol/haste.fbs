@@ -30,7 +30,7 @@ table Hello {
 }
 
 // Something the player can do now: cast, attack, tap for mana, or answer a prompt ("Keep", "No Response").
-// The id is given by the agent and is valid only until the card or the prompt that carries it changes.
+// The id is its place in the list of the card or prompt that carries it, and is valid only until that one changes.
 table Action {
   id: uint;
   name: string;
@@ -88,6 +88,7 @@ table Counter { name: string; count: int; }
 // MTGO's own words for the link, such as ActionTarget, TriggeringSource, AttackVictim, BlockingTarget.
 table Association { kind: string; target_id: int; }
 
+// The id is negative for a revealed card, which MTGO does not number.
 // A card that changes zone gets a new id, and source_id is the id it had before: follow it to animate the move.
 // From the stack to the battlefield the id stays the same.
 table Card {
@@ -119,10 +120,11 @@ table Card {
 
 // What changed, applied all together: the client never shows a half-made move. Each player and card here replaces
 // what was known about it, and a missing `game` means it did not change.
-// A snapshot is the whole game and starts over. Any other update must follow the previous sequence number: after a gap
-// the client asks for a snapshot.
+// A snapshot is the whole game and starts over. The agent sends one to every client that connects, and at the start of
+// each game. Any other update must follow the previous sequence number: after a gap the client connects again.
 table Update {
   sequence: ulong;
+  elapsed_ms: uint; // since the agent began to follow this game
   is_snapshot: bool;
   game: GameInfo;
   players: [Player];
@@ -130,9 +132,7 @@ table Update {
   removed_card_ids: [int];
 }
 
-table SnapshotRequest {}
-
-union Message { Hello, Update, SnapshotRequest }
+union Message { Hello, Update }
 
 table Envelope { message: Message (required); }
 

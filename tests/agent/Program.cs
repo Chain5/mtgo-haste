@@ -3,10 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Haste.Agent;
+using Haste.Protocol;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Play;
 
-// GameCapture against a made-up game, implemented by proxies over MTGO's own interfaces.
+// GameCapture and GameReader against a made-up game, implemented by proxies over MTGO's own interfaces.
 
 IGamePlayer localPlayer = Fake<IGamePlayer>(("SeatNumber", 1), ("Life", 20), ("User", Fake<IUser>(("IsMe", true))));
 IGamePlayer opponent = Fake<IGamePlayer>(("SeatNumber", 2), ("Life", 20), ("User", Fake<IUser>()));
@@ -52,7 +53,29 @@ changes = gameCapture.ReadChanges();
 Check(changes.Count == 1 && changes[0].Contains("MTGO says no"), "a property that fails costs only itself");
 
 IGame otherGame = Fake<IGame>(("Players", new List<IGamePlayer> { opponent }), ("LocalPlayerIndex", 0));
-Check(new GameCapture(otherGame).LocalPlayer is null, "in somebody else's game nobody is the local player");
+Check(GameCapture.FindLocalPlayer(otherGame) is null, "in somebody else's game nobody is the local player");
+
+// The same game through the protocol.
+FakeObject.Of(morph)["IsTapped"] = false;
+FakeObject.Of(game)["CurrentPhase"] = GamePhase.Upkeep;
+GameReader gameReader = new(game);
+
+UpdateT snapshot = gameReader.ReadUpdate()!;
+Check(snapshot.IsSnapshot && snapshot.Sequence == 1, "the first update is a snapshot");
+Check(snapshot.Game.Phase == Phase.Upkeep, "the phase is translated");
+Check(snapshot.Players.Single(player => player.IsLocal).Mana.Single().Amount == 2, "the mana pool is sent");
+Check(snapshot.Cards.Count == 5 && snapshot.Cards.Select(card => card.Id).Distinct().Count() == 5, "revealed cards get their own id");
+Check(snapshot.Cards.All(card => card.Name?.Contains("Secret") != true), "a card the player cannot see is sent without its name");
+Check(snapshot.Cards.Count(card => card.IsHidden) == 3, "and it is marked as hidden");
+Check(gameReader.ReadUpdate() is null, "nothing changed, nothing sent");
+
+FakeObject.Of(morph)["IsTapped"] = true;
+cards.Remove(opponentSecret);
+UpdateT update = gameReader.ReadUpdate()!;
+Check(!update.IsSnapshot && update.Sequence == 2, "the next update follows");
+Check(update.Game is null && update.Players.Count == 0, "what did not change is not sent");
+Check(update.Cards.Single().IsTapped && update.RemovedCardIds.Single() == 2, "only the changed card and the removed one are sent");
+Check(gameReader.LastSnapshot() is { Sequence: 2, Cards.Count: 4 }, "a new client gets the whole game, up to the last update");
 
 Console.WriteLine("OK");
 

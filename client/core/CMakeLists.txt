@@ -1,5 +1,5 @@
 # Pure C++: no Godot and no Win32, so it builds and is tested on Linux.
-add_library(haste_core STATIC frame_reader.cpp game_state.cpp)
+add_library(haste_core STATIC frame_reader.cpp game_state.cpp prompt_text.cpp replay.cpp table_layout.cpp)
 target_include_directories(haste_core
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/protocol/generated/cpp)
 target_include_directories(haste_core SYSTEM PUBLIC ${flatbuffers_SOURCE_DIR}/include)

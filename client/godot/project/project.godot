@@ -4,6 +4,9 @@ config_version=5
 
 config/name="mtgo-haste"
 run/main_scene="res://main.tscn"
+; Draws only when something changes: no fan noise while the opponent thinks.
+run/low_processor_mode=true
+run/low_processor_mode_sleep_usec=4000
 config/features=PackedStringArray("4.5")
 
 [display]
@@ -12,3 +15,9 @@ window/size/viewport_width=1600
 window/size/viewport_height=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[rendering]
+
+; Plenty for a 2D table, and it works on old cards and in virtual machines.
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.09, 0.1, 0.12, 1)

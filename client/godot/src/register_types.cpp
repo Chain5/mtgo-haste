@@ -1,12 +1,14 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "card_view.h"
 #include "haste_table.h"
 
 namespace {
 
 void initialize(godot::ModuleInitializationLevel level) {
     if (level == godot::MODULE_INITIALIZATION_LEVEL_SCENE) {
+        GDREGISTER_INTERNAL_CLASS(haste::CardView);
         GDREGISTER_CLASS(haste::HasteTable);
     }
 }

@@ -8,6 +8,7 @@ using WotC.MtGO.Client.Model.Play;
 namespace Haste.Agent;
 
 /// <summary>
+/// Phase 0 tool: it writes more than the protocol carries, to discover what MTGO does in situations not seen yet.
 /// Reads one game and returns, as JSON lines, only what changed since the previous call. It never changes the game.
 /// A card the local player cannot see is written without its name, even when MTGO has it in memory.
 /// </summary>
@@ -31,7 +32,7 @@ public sealed class GameCapture(IGame _game)
     private Dictionary<string, string> _lastLines = [];
 
     /// <summary>Null in somebody else's game. LocalPlayerIndex cannot tell: there it is 0, like in a game of ours.</summary>
-    public IGamePlayer? LocalPlayer => _game.Players.FirstOrDefault(player => player.User?.IsMe == true);
+    public static IGamePlayer? FindLocalPlayer(IGame game) => game.Players.FirstOrDefault(player => player.User?.IsMe == true);
 
     // ponytail: serializes every card on every call to find the changes. Subscribe to the card events if it costs too much.
     public List<string> ReadChanges()
@@ -41,7 +42,7 @@ public sealed class GameCapture(IGame _game)
         {
             lines[$"player {player.SeatNumber}"] = ToJson("player", DescribePlayer(player));
         }
-        foreach (IGameCard card in ReadCards())
+        foreach (IGameCard card in ReadCards(_game))
         {
             // Revealed cards all have the id -1.
             string key = card.Id >= 0 ? $"card {card.Id}" : $"card {card.Id} {card.Name} {card.Zone?.Player?.SeatNumber}";
@@ -96,7 +97,7 @@ public sealed class GameCapture(IGame _game)
     {
         ["seat"] = () => player.SeatNumber,
         ["id"] = () => player.Id,
-        ["isLocal"] = () => ReferenceEquals(player, LocalPlayer),
+        ["isLocal"] = () => ReferenceEquals(player, FindLocalPlayer(_game)),
         ["status"] = () => player.Status.ToString(),
         ["life"] = () => player.Life,
         ["hand"] = () => player.HandCount,
@@ -105,25 +106,22 @@ public sealed class GameCapture(IGame _game)
         ["poison"] = () => player.PoisonCounterQuantity,
         ["energy"] = () => player.EnergyCounterQuantity,
         ["clock"] = () => (int)player.ChessClock.TotalSeconds,
-        ["mana"] = () => DescribeManaPool(player.ManaPool),
+        ["mana"] = () => ReadManaPool(player.ManaPool).Select(manaPoolItem => $"{manaPoolItem.Amount} {manaPoolItem.Color}").ToList(),
     });
 
     // MTGO's pool says it is a collection, but enumerating it throws: it can only be asked for one color at a time.
-    private static List<string> DescribeManaPool(IManaPool? manaPool) => manaPool is null
-        ? []
-        : ManaColors
-            .SelectMany(color => manaPool[color] ?? [])
-            .Select(manaPoolItem => $"{manaPoolItem.Amount} {manaPoolItem.Color}")
-            .ToList();
+    public static IEnumerable<IManaPoolItem> ReadManaPool(IManaPool? manaPool) =>
+        manaPool is null ? [] : ManaColors.SelectMany(color => manaPool[color] ?? []);
 
-    private IEnumerable<IGameCard> ReadCards() => SharedZones.Select(zone => _game.GetCardZone(zone))
-        .Concat(_game.Players.SelectMany(player => PlayerZones.Select(zone => _game.GetCardZone(zone, player))))
+    public static IEnumerable<IGameCard> ReadCards(IGame game) => SharedZones.Select(zone => game.GetCardZone(zone))
+        .Concat(game.Players.SelectMany(player => PlayerZones.Select(zone => game.GetCardZone(zone, player))))
         .Where(cardZone => cardZone is not null)
         .SelectMany(cardZone => cardZone.ToList());
 
-    private bool CanLocalPlayerSee(IGameCard card)
+    public static bool CanLocalPlayerSee(IGame game, IGameCard card)
     {
-        bool isLocal = LocalPlayer is not null && ReferenceEquals(card.Controller ?? card.Owner, LocalPlayer);
+        IGamePlayer? localPlayer = FindLocalPlayer(game);
+        bool isLocal = localPlayer is not null && ReferenceEquals(card.Controller ?? card.Owner, localPlayer);
         return card.Zone?.CardZone switch
         {
             // MTGO puts cards in the library only while the player looks at them (scry, search).
@@ -145,7 +143,7 @@ public sealed class GameCapture(IGame _game)
             ["isTapped"] = () => card.IsTapped,
         };
 
-        if (!CanLocalPlayerSee(card))
+        if (!CanLocalPlayerSee(_game, card))
         {
             fields["isHidden"] = () => true;
             return Read(fields);

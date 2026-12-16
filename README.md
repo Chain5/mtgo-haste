@@ -15,9 +15,10 @@ Our process:                             client (C++ core + Godot extension)
 |---|---|
 | `agent/` | C# on .NET Framework 4.7.2, inside MTGO |
 | `bootstrap/` | Native DLL injected into MTGO; starts the agent in the CLR MTGO already runs |
-| `client/core/` | Frame reader and game state. Pure C++, no Godot and no Win32 |
+| `client/core/` | Frame reader, game state, table layout and replay. Pure C++, no Godot and no Win32 |
 | `client/godot/` | Godot extension and project |
 | `client/injector/` | `haste-inject.exe <pid>`, puts the bootstrap into MTGO |
+| `client/pipe/` | Reads the agent's pipe (Windows only) |
 | `protocol/` | `haste.fbs`, the only definition of the messages, and the code generated from it |
 | `tests/` | Core tests, and C# frames read back by C++ |
 
@@ -29,17 +30,24 @@ The first build compiles godot-cpp and takes a few minutes; `-DHASTE_BUILD_GODOT
 
 ```bash
 cmake --preset linux-debug && cmake --build --preset linux-debug && ctest --preset linux-debug
-./scripts/build-windows.sh       # bootstrap, injector and agent in build/dist
+./scripts/build-windows.sh       # bootstrap, injector, agent and client in build/dist
 ./scripts/generate-protocol.sh   # after editing protocol/haste.fbs
 ```
 
-To see the client, open `client/godot/project` with Godot 4.5 or later after a build.
+To see the client on Linux, play a recorded game in it, with Godot 4.5 or later:
+
+```bash
+godot --path client/godot/project -- --replay=/absolute/path/to/a/game.frames
+```
 
 ## Try it on Windows
 
 Copy `build/dist` to the Windows machine, start MTGO, then run `haste-inject.exe <MTGO process id>`. It prints
 `Agent started`, or the step that failed. The agent logs to `%LOCALAPPDATA%\Haste\agent.log`.
 
-Every game you play and every replay opened after that is written to `%LOCALAPPDATA%\Haste\recordings`, one JSON object per line: the
-MTGO event, then what changed. Nothing is sent to MTGO. Cards the player cannot see are recorded without their name.
-The text of the prompts is recorded as it is, and can contain player names.
+Then start the client with the Godot executable for Windows (the standard version, not .NET): `Godot.exe --path client`.
+It connects by itself, before or after the agent starts.
+
+Every game you play and every replay opened after that is written to `%LOCALAPPDATA%\Haste\recordings`: the `.frames`
+file is what the client received, to replay it; the `.jsonl` file has more detail, to study MTGO. Nothing is sent to MTGO.
+Cards the player cannot see are recorded without their name. Both files contain the names of the players.
