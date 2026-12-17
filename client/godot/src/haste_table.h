@@ -12,6 +12,8 @@
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <cstdint>
+#include <vector>
 
 #include "card_images.h"
 #include "card_view.h"
@@ -73,6 +75,7 @@ private:
     void drop(const godot::Vector2& position);
     bool isDragging() const { return drag_ && drag_->hasMoved; }
     void clickCard(std::int32_t cardId, Interaction::Click click = Interaction::Click::Use);
+    void reorderHand(std::int32_t cardId, float x);
     // False when there is no damage to divide there.
     bool clickDamage(float x, float y);
     void cancel();
@@ -114,6 +117,7 @@ private:
     std::unordered_set<std::int32_t> playableCardIds_;
     std::optional<Drag> drag_;
     std::optional<CardPlacement> heldCard_; // where the player has put a card, until MTGO answers
+    std::vector<std::int32_t> handOrder_;
     std::optional<Pile> openPile_;
     int pileRow_ = 0;
     godot::ColorRect* pileBackground_ = nullptr; // behind the cards of the open pile; owned by the scene tree

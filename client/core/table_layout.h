@@ -103,6 +103,8 @@ int damageArrowAt(const Rect& damageArea, float x, float y);
 Rect layoutPreview(const CardPlacement& placement, float ratio, float width, float height, float longSideShare = 0.45F);
 
 // The pile to show open, if any, and the row it is scrolled to; an empty one stays closed.
-TableLayout layoutTable(const GameState& gameState, float width, float height, std::optional<Pile> openPile = {}, int firstRow = 0);
+// The hand follows handOrder (card ids); the cards that are not in it go last
+TableLayout layoutTable(const GameState& gameState, float width, float height, std::optional<Pile> openPile = {}, int firstRow = 0,
+                        const std::vector<std::int32_t>& handOrder = {});
 
 } // namespace haste

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -21,6 +22,7 @@
 #include "core/frame_writer.h"
 #include "core/playable.h"
 #include "core/prompt_text.h"
+#include "core/table_layout.h"
 
 namespace haste {
 
@@ -602,8 +604,7 @@ bool HasteTable::startDrag(const godot::Vector2& position) {
     const auto placement = std::ranges::find(layout_.cards, cardAt(layout_, position.x, position.y), &CardPlacement::cardId);
     const bool isInHand = placement != layout_.cards.end() && contains(layout_.handArea, placement->x, placement->y)
         && !(layout_.openPile && contains(layout_.openPile->area, position.x, position.y));
-    if (!isInHand || !interaction_.isIdle() || interaction_.isWaiting()
-        || gameState_.cardsById().at(placement->cardId).actions.empty()) {
+    if (!isInHand || !interaction_.isIdle() || interaction_.isWaiting()) {
         return false;
     }
     drag_ = {*placement, position};
@@ -637,6 +638,8 @@ void HasteTable::drop(const godot::Vector2& position) {
     if (isPlayed) {
         clickCard(cardId);
         sendCommand();
+    } else {
+        reorderHand(cardId, heldCard_->x);
     }
     showInteraction();
     hasChanged_ = true; // Back to the hand, unless it waits for MTGO where it is.
@@ -674,6 +677,20 @@ void HasteTable::clickCard(std::int32_t cardId, Interaction::Click click) {
     if (!wasChoosingTargets && !interaction_.isIdle()) {
         openPile({});
     }
+}
+
+void HasteTable::reorderHand(std::int32_t cardId, float x) {
+    handOrder_.clear();
+    auto place = handOrder_.size();
+    for (const CardPlacement& placement : layout_.cards) { // from left to right
+        if (placement.cardId != cardId && contains(layout_.handArea, placement.x, placement.y)) {
+            handOrder_.push_back(placement.cardId);
+            if (placement.x < x) {
+                place = handOrder_.size();
+            }
+        }
+    }
+    handOrder_.insert(handOrder_.begin() + static_cast<std::ptrdiff_t>(place), cardId);
 }
 
 void HasteTable::sendCommand(protocol::PassMode pass) {
@@ -770,7 +787,13 @@ void HasteTable::updatePreview(double delta) {
 }
 
 void HasteTable::syncCards() {
-    layout_ = layoutTable(gameState_, get_size().x, get_size().y, openPile_, pileRow_);
+    // A new game: the order of the old hand means nothing
+    if (gameState_.game().game_id != shownGameId_) {
+        shownGameId_ = gameState_.game().game_id;
+        cardImages_.trim();
+        handOrder_.clear();
+    }
+    layout_ = layoutTable(gameState_, get_size().x, get_size().y, openPile_, pileRow_, handOrder_);
     const Rect& chatArea = layout_.chatArea;
     chatPanel_->set_position({chatArea.x, chatArea.y});
     chatPanel_->set_size({chatArea.width, chatArea.height});
@@ -779,10 +802,6 @@ void HasteTable::syncCards() {
         openPile_.reset(); // its last card has left
     }
     pileBackground_->set_visible(layout_.openPile.has_value());
-    if (gameState_.game().game_id != shownGameId_) {
-        shownGameId_ = gameState_.game().game_id;
-        cardImages_.trim();
-    }
 
     playableCardIds_ = playableCardIds(gameState_);
 

@@ -630,6 +630,18 @@ void readsFramesWrittenByCSharp(const char* path) {
     CHECK(frameReader.next() == nullptr);
 }
 
+void ordersTheHand() {
+    protocol::UpdateT update;
+    update.is_snapshot = true;
+    for (std::int32_t id = 10; id <= 12; ++id) {
+        update.cards.push_back(makeCard(id, 0, protocol::Zone::Hand));
+        update.cards.back()->zone_seat = 1;
+    }
+    const haste::TableLayout layout = haste::layoutTable(stateOf(update), 1600, 900, {}, 0, {12, 10});
+    CHECK(placementOf(layout, 12).x < placementOf(layout, 10).x);
+    CHECK(placementOf(layout, 10).x < placementOf(layout, 11).x); // just drawn: last
+}
+
 } // namespace
 
 int main(int argumentCount, char** arguments) {
@@ -658,6 +670,7 @@ int main(int argumentCount, char** arguments) {
         keepsThePreviewInTheWindow();
         replaysAtThePaceOfTheGame();
         cleansThePromptText();
+        ordersTheHand();
     }
     std::puts("OK");
     return 0;

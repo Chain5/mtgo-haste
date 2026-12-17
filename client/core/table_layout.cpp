@@ -154,7 +154,7 @@ bool isCombat(const GameState& gameState) {
 
 } // namespace
 
-TableLayout layoutTable(const GameState& gameState, float width, float height, std::optional<Pile> openPile, int firstRow) {
+TableLayout layoutTable(const GameState& gameState, float width, float height, std::optional<Pile> openPile, int firstRow, const std::vector<std::int32_t>& handOrder) {
     const float leftWidth = width * 0.14F;
     const float rightWidth = width * 0.2F;
     const float centerWidth = width - leftWidth - rightWidth;
@@ -293,6 +293,11 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
     };
     placePiles(opponent, localSeat == 1 ? 2 : 1, layout.opponentPanel, panelHeight);
     placePiles(local, localSeat, layout.localPanel, panelHeight + pileHeight);
+
+    // As the player arrange it; a card just drawn goes last.
+    std::ranges::stable_sort(hand, {}, [&](const protocol::CardT* card) {
+        return std::ranges::find(handOrder, card->id) - handOrder.begin();
+    });
 
     placer.placeRow(hand, layout.handArea);
     // The stack takes its room from the log, and only while there is one.
