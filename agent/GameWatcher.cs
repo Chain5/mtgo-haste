@@ -56,6 +56,7 @@ internal static class GameWatcher
 
         match.CurrentGameChanged += (_, changed) => AgentLog.Guard(() => WatchGame(changed.Game ?? match.CurrentGame));
         WatchGame(match.CurrentGame);
+        new SideboardSession(match).Start();
     }
 
     private static void WatchGame(IGame? game)

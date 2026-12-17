@@ -12,8 +12,10 @@ namespace Haste.Agent;
 /// </summary>
 internal static class GameActions
 {
-    // ponytail: a longer list (every creature type) is left to MTGO, until the client has a list that scrolls.
-    public const int MaxChoices = 24;
+    // With more than these, the player types the number.
+    private const int MaxListedNumbers = 24;
+
+    private static List<(string Name, int CatalogId)>? _allCards; // it takes a moment to sort them, and they never change
 
     /// <summary>The options of the prompt, and the action that pays with the mana in the pool.</summary>
     public static List<IGameAction> OfPrompt(IGame game)
@@ -27,6 +29,8 @@ internal static class GameActions
         // The same for a division of damage: alone, OK would leave it as MTGO proposes. See CommandRunner.
         if (options.OfType<ICombatDamageAssignmentAction>().Any())
             options.RemoveAll(IsOk);
+        if (options.OfType<IOrderingAction>().Any())
+            options.RemoveAll(IsOk);
         // MTGO keeps this action there all the time, also with an empty pool.
         if (ManaPoolOf(game)?.ManaAction is IManaPoolAction manaPoolAction && ChoicesOf(game, manaPoolAction).Count > 0)
             options.Add(manaPoolAction);
@@ -38,10 +42,19 @@ internal static class GameActions
 
     public static bool IsSupported(IGameAction gameAction) => gameAction.ActionType is ActionType.ChooseOption
         or ActionType.CardAction or ActionType.ChooseNumber or ActionType.ChoosePlayer or ActionType.ChoosePile
-        or ActionType.PayMana or ActionType.DistributeAmongTargets or ActionType.SelectFromList or ActionType.OKWithManaBurnPrompt;
+        or ActionType.PayMana or ActionType.DistributeAmongTargets or ActionType.SelectFromList or ActionType.OKWithManaBurnPrompt
+        or ActionType.OrderTargets or ActionType.CardSelector or ActionType.WishCard;
 
-    /// <summary>The values the player must pick one of. Empty for an action that needs none.</summary>
-    public static List<(string Name, Action Choose)> ChoicesOf(IGame game, IGameAction gameAction)
+    /// <summary>True when the numbers are too many for <see cref="ChoicesOf"/>.</summary>
+    public static bool HasNumberToType(INumericAction numericAction) =>
+        (long)numericAction.Maximum - numericAction.Minimum >= MaxListedNumbers;
+
+    /// <summary>
+    /// The values the player must pick one of. Empty for an action that needs none. The catalog id is 0 unless the choice is a
+    /// card to look at.
+    /// </summary>
+    // ponytail: "name a card" makes some 25,000 of them each time the table is read. Cache them if MTGO stutters there.
+    public static List<(string Name, int CatalogId, Action Choose)> ChoicesOf(IGame game, IGameAction gameAction)
     {
         switch (gameAction)
         {
@@ -61,9 +74,10 @@ internal static class GameActions
                     .Select(color => Choice($"{SymbolOf(color)} {color}", () => chooseColorAction.SelectedItem = color))
                     .ToList();
             case INumericAction numericAction:
-                // ponytail: only the first MaxChoices numbers, the rest in MTGO.
-                long numberCount = Math.Min((long)numericAction.Maximum - numericAction.Minimum + 1, MaxChoices);
-                return Enumerable.Range(numericAction.Minimum, (int)Math.Max(0, numberCount))
+                if (HasNumberToType(numericAction))
+                    return [];
+
+                return Enumerable.Range(numericAction.Minimum, Math.Max(0, numericAction.Maximum - numericAction.Minimum + 1))
                     .Select(number => Choice(number.ToString(), () => numericAction.ChosenNumber = number))
                     .ToList();
             case ISelectFromListAction selectFromListAction:
@@ -74,6 +88,17 @@ internal static class GameActions
                 return selectPlayerAction.AvailablePlayers
                     .Select(player => Choice(player.Name, () => selectPlayerAction.SelectedPlayer = player))
                     .ToList();
+            case ICardSelectorAction cardSelectorAction:
+                return cardSelectorAction.Choices.Where(cardSelectorChoice => cardSelectorChoice.CanChoose)
+                    .Select(cardSelectorChoice =>
+                    {
+                        (string name, int catalogId) = MtgoPlay.CardOf(cardSelectorChoice);
+                        return Choice(name, () => cardSelectorAction.SelectedCard = cardSelectorChoice.CTN, catalogId);
+                    })
+                    .ToList();
+            case ICardWishAction cardWishAction:
+                _allCards ??= MtgoPlay.AllCards();
+                return _allCards.Select(card => Choice(card.Name, () => MtgoPlay.Wish(cardWishAction, card.CatalogId))).ToList();
             default:
                 return [];
         }
@@ -97,20 +122,38 @@ internal static class GameActions
     public static bool HasModesToChoose(ICardAction cardAction) =>
         !string.IsNullOrEmpty(cardAction.ModeChoiceMapping) && string.IsNullOrEmpty(cardAction.GroupName);
 
-    /// <summary>The modes named by the action's mapping, a string with the digit of each one.</summary>
-    // ponytail: each mode once. Cards that let the player choose the same one twice need MTGO for that.
-    public static List<(byte Index, uint Id, string Text)> ModesOf(ICardAction cardAction) =>
-        (cardAction.ModeChoiceMapping ?? "").Distinct()
-            .Select(digit => digit - '0')
-            .Where(index => index >= 0 && index < (cardAction.ModeOptions?.Length ?? 0))
-            .OrderBy(index => index)
-            .Select(index => ((byte)index, cardAction.ModeIDs?.ElementAtOrDefault(index) ?? 0, cardAction.ModeOptions![index]))
+    /// <summary>The modes named by the action's mapping, a string with the digit of each one, as many times as it can be chosen.</summary>
+    public static List<ChoosableMode> ModesOf(ICardAction cardAction)
+    {
+        List<int> weights = MtgoPlay.ModeWeightsOf(cardAction);
+        return (cardAction.ModeChoiceMapping ?? "").GroupBy(digit => digit - '0')
+            .Where(sameMode => sameMode.Key >= 0 && sameMode.Key < (cardAction.ModeOptions?.Length ?? 0))
+            .OrderBy(sameMode => sameMode.Key)
+            .Select(sameMode =>
+            {
+                int weight = Math.Max(1, weights.ElementAtOrDefault(sameMode.Key));
+                return new ChoosableMode(
+                    (byte)sameMode.Key, cardAction.ModeIDs?.ElementAtOrDefault(sameMode.Key) ?? 0, cardAction.ModeOptions![sameMode.Key],
+                    sameMode.Count() / weight, weight);
+            })
             .ToList();
+    }
 
     // As in the text of a card, "{G}": the client draws it.
     private static string SymbolOf(MagicColors color) => $"{{{(color == MagicColors.Blue ? 'U' : color.ToString()[0])}}}";
 
     private static IManaPool? ManaPoolOf(IGame game) => GameCapture.FindLocalPlayer(game)?.ManaPool;
 
-    private static (string Name, Action Choose) Choice(string name, Action choose) => (name, choose);
+    private static (string Name, int CatalogId, Action Choose) Choice(string name, Action choose, int catalogId = 0) =>
+        (name, catalogId, choose);
+}
+
+/// <summary>One of the "choose one" of a card. The weights of those chosen must stay within the most the card allows.</summary>
+internal readonly struct ChoosableMode(byte index, uint id, string text, int maximum, int weight)
+{
+    public byte Index { get; } = index;
+    public uint Id { get; } = id;
+    public string Text { get; } = text;
+    public int Maximum { get; } = maximum;
+    public int Weight { get; } = weight;
 }

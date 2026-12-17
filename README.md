@@ -50,8 +50,12 @@ Then start the client with the Godot executable for Windows (the standard versio
 It connects by itself, before or after the agent starts.
 
 Click a card to use it, or drag it from the hand to the battlefield, then click its targets; a click on a target again removes it, or adds one when dividing damage. Space
-presses the highlighted button, Esc or the right button cancels. **The clicks are real moves in MTGO.** What the client
-cannot do yet (ordering, long lists) it leaves to MTGO's own window, and says so.
+presses the highlighted button, Esc or the right button cancels. **The clicks are real moves in MTGO.** A question the
+client does not know it leaves to MTGO's own window, and says so.
+
+A long list (creature types, card names) opens with a box to search in it, with what is in the game first; a large number is
+written. To put cards in order, click them from the first to the last. A mode that can be chosen more than once takes one
+more at each click, and asks for its targets each time. To always yield to an ability, click it on the stack.
 
 A card is outlined when it can be played now and its mana can be paid. MTGO does not say the second thing: the client works it
 out, and when a card may cost less than is written (affinity, a cost reducer on the battlefield) it outlines it anyway.
@@ -60,10 +64,13 @@ Combat damage starts divided as MTGO proposes: the arrows on each blocker, or on
 OK comes back when all of it is assigned. Click a graveyard or an exile to see all its cards and use them; the wheel
 scrolls, Esc or a click outside closes.
 
+Between two games of a match the client shows the deck: a click moves a copy between the main deck and the sideboard, Shift +
+click all of them, and "Submit the deck" sends it. In a limited event, basic lands can be added only in MTGO's window.
+
 The client opens in full screen; F11 leaves it. The keys are MTGO's: F1 lists them. Right click (hold) on a card to see it big;
 on the table it opens MTGO's menu (undo, concede, yields). In the bar between the two battlefields, a click on a step turns
 its stop on or off, above for the opponent's turn and below for yours; the right button passes until there. Enter writes in
-the chat. Not there yet: the dungeon information, and the stops of a game with more than two players.
+the chat. Not there yet: a game with more than two players.
 
 The agent lets MTGO draw each card once, into `%LOCALAPPDATA%\Haste\cards`: 
 the player's deck when the game starts, the others when they are first seen; until then the

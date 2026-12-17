@@ -63,7 +63,11 @@ internal static class PipeServer
             MtgoVersion = Process.GetCurrentProcess().MainModule.FileVersionInfo.FileVersion ?? "",
         }));
         _outgoingFrames = outgoingFrames;
-        Application.Current.Dispatcher.BeginInvoke(new System.Action(() => AgentLog.Guard(GameSession.SendSnapshot)));
+        Application.Current.Dispatcher.BeginInvoke(new System.Action(() => AgentLog.Guard(() =>
+        {
+            GameSession.SendSnapshot();
+            SideboardSession.SendCurrent();
+        })));
 
         Task.Run(() =>
         {

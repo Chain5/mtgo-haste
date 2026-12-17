@@ -170,6 +170,24 @@ void HasteTable::buildNodes() {
     };
     add_child(chatPanel_);
 
+    choicePanel_ = memnew(ChoicePanel);
+    choicePanel_->set_z_index(3);
+    choicePanel_->onChoose = [this](int choice) {
+        interaction_.choose(choice);
+        sendCommand();
+        showInteraction();
+    };
+    choicePanel_->onCancel = [this] { cancel(); };
+    add_child(choicePanel_);
+
+    sideboardPanel_ = memnew(SideboardPanel);
+    sideboardPanel_->set_z_index(1); // under the preview
+    sideboardPanel_->onSubmit = [this] {
+        protocol::CommandT command = sideboard_.submit();
+        send(command);
+    };
+    add_child(sideboardPanel_);
+
     menu_ = memnew(godot::PopupMenu);
     menu_->connect("id_pressed", callable_mp(this, &HasteTable::onMenuPressed));
     add_child(menu_);
@@ -262,6 +280,8 @@ void HasteTable::_process(double delta) {
     }
     if (cardImages_.advance(delta)) {
         showPictures();
+        choicePanel_->onNewPicture(cardImages_);
+        showSideboard();
     }
     const bool hasNewSymbol = symbolImages_.advance(delta);
     if (hasNewSymbol) {
@@ -271,6 +291,10 @@ void HasteTable::_process(double delta) {
     if (avatarImages_.advance(delta) || hasNewSymbol) {
         queue_redraw();
     }
+    if (sideboard_.isOpen()) {
+        sideboard_.advance(delta);
+        sideboardPanel_->showTime();
+    }
     updatePreview();
 }
 
@@ -279,6 +303,7 @@ void HasteTable::readPipe() {
     if (content.isNewConnection) {
         frameReader_ = FrameReader();
         gameState_ = GameState();
+        sideboard_.close();
         interaction_.onTableChanged(gameState_);
         hasChanged_ = true;
     }
@@ -313,7 +338,15 @@ void HasteTable::handle(const protocol::Envelope& envelope) {
 #endif
         }
     } else if (const protocol::CommandRefused* refused = envelope.message_as_CommandRefused()) {
-        interaction_.onRefused(refused->reason() != nullptr ? refused->reason()->str() : "MTGO refused it");
+        const std::string reason = refused->reason() != nullptr ? refused->reason()->str() : "MTGO refused it";
+        if (sideboard_.isOpen()) {
+            sideboard_.onRefused(reason);
+        } else {
+            interaction_.onRefused(reason);
+        }
+        hasChanged_ = true;
+    } else if (const protocol::Sideboarding* sideboarding = envelope.message_as_Sideboarding()) {
+        sideboard_.apply(*sideboarding);
         hasChanged_ = true;
     }
 }
@@ -370,6 +403,9 @@ void HasteTable::pressKey(const godot::InputEventKey& key) {
         interaction_.pressDefault(gameState_);
         sendCommand(pass);
     };
+    if (sideboard_.isOpen() && key.get_keycode() != godot::KEY_ENTER && key.get_keycode() != godot::KEY_F1 && key.get_keycode() != godot::KEY_F11) {
+        return; // there is no game to play now
+    }
     switch (key.get_keycode()) {
     case godot::KEY_1:
     case godot::KEY_SPACE:
@@ -571,7 +607,7 @@ void HasteTable::toggleFullScreen() {
 
 // Not while the player writes: there it is a letter.
 bool HasteTable::isKeyHeld(godot::Key key) const {
-    return !chatPanel_->isWriting() && godot::Input::get_singleton()->is_key_pressed(key);
+    return !chatPanel_->isWriting() && !choicePanel_->isWriting() && godot::Input::get_singleton()->is_key_pressed(key);
 }
 
 std::optional<HasteTable::StepHalf> HasteTable::stepHalfAt(const godot::Vector2& position) const {
@@ -736,11 +772,15 @@ void HasteTable::sendStop(const StepHalf& stepHalf, bool isYield) {
 void HasteTable::showInteraction() {
     for (const auto& [cardId, cardView] : cardViews_) {
         const int timesChosen = interaction_.timesChosen(cardId);
-        cardView->setTarget(
-            interaction_.isLegalTarget(cardId), timesChosen > 0, timesChosen > 1 ? "x" + std::to_string(timesChosen) : "");
+        const int order = interaction_.orderOf(cardId);
+        cardView->setTarget(interaction_.isLegalTarget(cardId) || order > 0, timesChosen > 0,
+                            order > 0       ? "#" + std::to_string(order)
+                            : timesChosen > 1 ? "x" + std::to_string(timesChosen)
+                                              : "");
         cardView->setDamage(interaction_.damageOn(cardId));
         cardView->setWaiting(interaction_.isWaitingFor(cardId));
     }
+    choicePanel_->showAction(interaction_.listedChoice(), gameState_, cardImages_);
     queue_redraw();
 }
 
@@ -756,8 +796,17 @@ void HasteTable::showPictures() {
     }
 }
 
+void HasteTable::showSideboard() {
+    const auto localPlayer = std::ranges::find_if(gameState_.playersBySeat(), [](const auto& entry) { return entry.second.is_local; });
+    const auto& winners = gameState_.game().winner_seats;
+    const bool isLocalWinner = localPlayer != gameState_.playersBySeat().end() && std::ranges::find(winners, localPlayer->first) != winners.end();
+    const godot::String title = winners.empty() ? "Change your deck"
+        : isLocalWinner ? "You won the game. Change your deck for the next one" : "You lost the game. Change your deck for the next one";
+    sideboardPanel_->show(sideboard_, cardImages_, title);
+}
+
 void HasteTable::updatePreview() {
-    const std::int32_t cardId = isDragging() ? heldCard_->cardId : cardAt(layout_, mousePosition_.x, mousePosition_.y);
+    const std::int32_t cardId = sideboard_.isOpen() ? 0 : isDragging() ? heldCard_->cardId : cardAt(layout_, mousePosition_.x, mousePosition_.y);
     if (cardId != hoveredCardId_) {
         for (const std::int32_t changedId : {hoveredCardId_, cardId}) {
             if (const auto view = cardViews_.find(changedId); view != cardViews_.end()) {
@@ -769,15 +818,18 @@ void HasteTable::updatePreview() {
     const bool isZooming = isKeyHeld(godot::KEY_Z) || isKeyHeld(godot::KEY_Q);
     const bool isShown = isZooming || godot::Input::get_singleton()->is_mouse_button_pressed(godot::MOUSE_BUTTON_RIGHT);
     const auto card = gameState_.cardsById().find(cardId);
+    const std::int32_t catalogId = card != gameState_.cardsById().end() ? card->second.catalog_id : sideboardPanel_->hoveredCatalogId();
     godot::Ref<godot::Texture2D> picture;
-    if (isShown && !isDragging() && card != gameState_.cardsById().end() && card->second.catalog_id > 0) {
-        picture = cardImages_.find(card->second.catalog_id);
+    if (isShown && !isDragging() && catalogId > 0) {
+        picture = cardImages_.find(catalogId);
     }
     preview_->set_visible(picture.is_valid());
     if (picture.is_valid()) {
-        const auto placement = std::ranges::find(layout_.cards, cardId, &CardPlacement::cardId);
+        const auto known = std::ranges::find(layout_.cards, cardId, &CardPlacement::cardId);
+        const godot::Vector2 mouse = get_local_mouse_position();
+        const CardPlacement placement = known != layout_.cards.end() ? *known : CardPlacement{0, mouse.x, mouse.y, 40, 40};
         const float ratio = static_cast<float>(picture->get_width()) / static_cast<float>(picture->get_height());
-        const Rect area = layoutPreview(*placement, ratio, get_size().x, get_size().y, isZooming ? 0.85F : 0.45F);
+        const Rect area = layoutPreview(placement, ratio, get_size().x, get_size().y, isZooming ? 0.85F : 0.45F);
         preview_->set_texture(picture);
         preview_->set_position({area.x, area.y});
         preview_->set_size({area.width, area.height});
@@ -795,6 +847,12 @@ void HasteTable::syncCards() {
     const Rect& chatArea = layout_.chatArea;
     chatPanel_->set_position({chatArea.x, chatArea.y});
     chatPanel_->set_size({chatArea.width, chatArea.height});
+    const Rect& field = layout_.opponentField;
+    choicePanel_->set_position({field.x + field.width * 0.2F, get_size().y * 0.12F});
+    choicePanel_->set_size({field.width * 0.6F, 0}); // a number needs no more; for a list, see ChoicePanel
+    sideboardPanel_->set_position({0, 0});
+    sideboardPanel_->set_size({chatArea.x, get_size().y});
+    showSideboard();
     showLog();
     if (!layout_.openPile) {
         openPile_.reset(); // its last card has left
@@ -1091,6 +1149,9 @@ void HasteTable::drawPlayer(const protocol::PlayerT& player, const Rect& area) {
     }
     if (player.energy > 0) {
         marks += "Energy " + std::to_string(player.energy) + "\n";
+    }
+    if (player.dungeons_completed > 0) {
+        marks += "Dungeons " + std::to_string(player.dungeons_completed) + "\n";
     }
     drawText(marks, {avatar.x + 8, avatar.y + 20 * unit, avatar.width - 16, 0}, nameSize, 2, White);
     std::string mana;

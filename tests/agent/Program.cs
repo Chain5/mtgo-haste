@@ -8,7 +8,10 @@ using Haste.Protocol;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Chat;
 using WotC.MtGO.Client.Model.Chat.ClientActions;
+using WotC.MtGO.Client.Model.Collection;
 using WotC.MtGO.Client.Model.Play;
+using WotC.MtGO.Client.Model.Play.Enums;
+using WotC.MTGO.Common;
 using MtgoCounter = WotC.MtGO.Client.Model.Play.Counter;
 
 // GameCapture and GameReader against a made-up game, implemented by proxies over MTGO's own interfaces.
@@ -56,6 +59,9 @@ FakeObject.Of(morph)["IsTapped"] = new NotSupportedException("MTGO says no");
 changes = gameCapture.ReadChanges();
 Check(changes.Count == 1 && changes[0].Contains("MTGO says no"), "a property that fails costs only itself");
 
+Check(JsonText.Of(new Dictionary<string, object?> { ["a\"b\n"] = new List<object?> { 1, 2.5, null, true, "è\\" }, ["c"] = new Dictionary<string, int> { ["d"] = -1 } })
+    == """{"a\"b\u000a":[1,2.5,null,true,"è\\"],"c":{"d":-1}}""", "the recording is valid JSON");
+
 IGame otherGame = Fake<IGame>(("Players", new List<IGamePlayer> { opponent }), ("LocalPlayerIndex", 0));
 Check(GameCapture.FindLocalPlayer(otherGame) is null, "in somebody else's game nobody is the local player");
 
@@ -71,6 +77,7 @@ Check(snapshot.Players.Single(player => player.IsLocal).Mana.Single().Amount == 
 Check(snapshot.Cards.Count == 5 && snapshot.Cards.Select(card => card.Id).Distinct().Count() == 5, "revealed cards get their own id");
 Check(snapshot.Cards.All(card => card.Name?.Contains("Secret") != true), "a card the player cannot see is sent without its name");
 Check(snapshot.Cards.Count(card => card.IsHidden) == 3, "and it is marked as hidden");
+Check(snapshot.Cards.All(card => card.Subtypes.Count == (card.IsHidden ? 0 : 1)), "nor with its types");
 Check(gameReader.ReadUpdate() is null, "nothing changed, nothing sent");
 
 FakeObject.Of(morph)["IsTapped"] = true;
@@ -145,6 +152,36 @@ Check(Run(new() { CardId = 20, Modes = [1], Targets = [Targets(1, 4)] }) is null
 Check(Run(new() { CardId = 20, Modes = [0, 1], Targets = [Targets(1, 4)] }) is not null, "no more modes than allowed");
 Check(modalAction.Targets.Count == 2, "a refusal leaves the modes as they were");
 
+// Mystic Confluence: choose three, also the same one more than once, and each time it asks for its targets again.
+ITargetSet firstBounce = FakeTargetSet(1, 1, [bear, wolf], ("RelatedPropertyKey", 100u));
+MtgoPlay.Copies[firstBounce] = FakeTargetSet(1, 1, [bear, wolf], ("RelatedPropertyKey", 100u));
+ICardAction confluence = FakeCardAction("Cast", firstBounce);
+foreach ((string name, object value) in new (string, object)[]
+{
+    ("ModeOptions", new[] { "Bounce", "Draw" }), ("ModeIDs", new[] { 100u, 101u }), ("ModeChoiceMapping", "000111"),
+    ("ModeMinChoices", 3u), ("ModeMaxChoices", 3u),
+})
+{
+    FakeObject.Of(confluence)[name] = value;
+}
+FakeObject.Of(confluence).Methods["ResetModalInformation"] = _ =>
+{
+    FakeObject.Of(confluence)["ModeChoiceMapping"] = "000111";
+    confluence.Targets.Clear();
+    confluence.Targets.Add(firstBounce);
+    return null;
+};
+GiveAction(spell, confluence);
+Check(gameReader.ReadUpdate()!.Cards.Single(card => card.Id == 20).Actions.Single().Modes.All(mode => mode is { Maximum: 3, Weight: 1 }), "a mode says how many times");
+Check(Run(new() { CardId = 20, Modes = [0, 1, 0], Targets = [Targets(0, 7), Targets(0, 9)] }) is null && sent.Last() == "Cast mode 001 [7] [9]", "the same mode twice has two targets");
+Check(Run(new() { CardId = 20, Modes = [0, 0, 1], Targets = [Targets(0, 7)] }) is not null, "and both are needed");
+Check(Run(new() { CardId = 20, Modes = [1, 1, 1, 1] }) is not null, "no mode more times than allowed");
+MtgoPlay.ModeWeights = [1, 3];
+Check(gameReader.ReadUpdate()!.Cards.Single(card => card.Id == 20).Actions.Single().Modes[1] is { Maximum: 1, Weight: 3 }, "a mode can weigh more");
+Check(Run(new() { CardId = 20, Modes = [0, 0, 1], Targets = [Targets(0, 7), Targets(0, 9)] }) is not null, "and then the others do not fit");
+MtgoPlay.ModeWeights = [];
+GiveAction(spell, modalAction);
+
 // The prompt: OK, then the mana in the pool.
 IGameAction okAction = Fake<IGameAction>(("Name", "OK"), ("ActionType", ActionType.ChooseOption), ("IsDefault", true));
 IGamePrompt prompt = Fake<IGamePrompt>(
@@ -181,6 +218,45 @@ Check(Run(new() { Targets = [Targets(0, 9, 9, 9)] }) is not null, "nobody gets l
 Check(Run(new() { Targets = [Targets(0, 7, 9, 1234)] }) is not null && bearShare.Value == 3, "or damage from nowhere, and nothing changes");
 Check(Run(new() { Targets = [Targets(0, 7, 9, 9)] }) is null && (bearShare.Value, wolfShare.Value) == (1, 2), "the damage is divided");
 Check(sent.Skip(sent.Count - 2).SequenceEqual(["Damage", "OK"]), "and then confirmed");
+
+// Every other question a prompt can ask.
+IOrderingAction orderingAction = Fake<IOrderingAction>(
+    ("Name", "Order"), ("ActionType", ActionType.OrderTargets), ("OrderedTargets", new List<IGameCard> { bear, wolf }));
+ActionT orderOption = ReadPrompt(orderingAction);
+Check(orderOption is { Name: "OK", IsDefault: true, MustUseMtgo: false } && orderOption.OrderedIds.SequenceEqual([7, 9]), "the order takes the place of OK");
+int sentBefore = sent.Count;
+Check(Run(new() { Targets = [Targets(0, 7)] }) is not null && sent.Count == sentBefore, "a card cannot be left out of the order");
+Check(Run(new() { Targets = [Targets(0, 7, 9)] }) is null && sent.Skip(sentBefore).SequenceEqual(["OK"]), "the order as it was needs only OK");
+Check(Run(new() { Targets = [Targets(0, 9, 7)] }) is null && orderingAction.OrderedTargets.SequenceEqual([wolf, bear]), "the cards are put in order");
+Check(sent.Skip(sentBefore + 1).SequenceEqual(["Order", "OK"]), "and then confirmed");
+
+INumericAction numericAction = Fake<INumericAction>(("Name", "X"), ("ActionType", ActionType.ChooseNumber), ("Minimum", 1), ("Maximum", 3));
+Check(ReadPrompt(numericAction) is { Number: null } fewNumbers && fewNumbers.Choices.SequenceEqual(["1", "2", "3"]), "few numbers are a list");
+Check(Run(new() { Choice = 2 }) is null && numericAction.ChosenNumber == 3, "and one is picked");
+(FakeObject.Of(numericAction)["Maximum"], FakeObject.Of(numericAction)["Initial"]) = (int.MaxValue, 5);
+Check(ReadPrompt(numericAction) is { Choices.Count: 0, Number: { Minimum: 1, Maximum: int.MaxValue, Initial: 5 } }, "many are a range");
+Check(Run(new() { Choice = 100 }) is null && numericAction.ChosenNumber == 100, "the number is sent as it is");
+Check(Run(new() { Choice = 0 }) is not null, "if it is in the range");
+
+ICardSelectorAction cardSelectorAction = Fake<ICardSelectorAction>(("Name", "Dungeon"), ("ActionType", ActionType.CardSelector), ("Choices", new CardSelectorChoice[]
+{
+    new() { CTN = 5 }, new() { CTN = 6, CanChoose = true },
+}));
+ActionT selectorOption = ReadPrompt(cardSelectorAction);
+Check(selectorOption.Choices.SequenceEqual(["Dungeon 6"]) && selectorOption.ChoiceCatalogIds.SequenceEqual([60]), "only the cards that can be chosen");
+Check(Run(new() { ActionId = 1, Choice = 0 }) is null && cardSelectorAction.SelectedCard == 6, "a card is selected");
+
+ICardWishAction cardWishAction = Fake<ICardWishAction>(("Name", "Wish"), ("ActionType", ActionType.WishCard));
+Check(ReadPrompt(cardWishAction) is { Choices: ["Black Lotus", "Shock"], ChoiceCatalogIds.Count: 0 }, "any card can be wished for");
+Check(Run(new() { Choice = 1 }) is null && MtgoPlay.WishedCatalogId == 2, "and it is the right one");
+
+FakeObject.Of(morph)["IsFaceDown"] = false;
+(FakeObject.Of(morph)["RulesText"], FakeObject.Of(morph)["CurrentDungeonRoom"]) = ("Enter:\nCave Entrance @- Scry 1.\nGoblin Lair @- Create a Goblin.", 1);
+FakeObject.Of(game)["DungeonCompletions"] = new Dictionary<int, Dictionary<int, int>> { [5] = new() { [0] = 1, [1] = 0 }, [6] = new() { [0] = 2 } };
+FakeObject.Of(game).Methods["GetPlayerByServerIndex"] = arguments => (int)arguments[0]! == 0 ? localPlayer : opponent;
+UpdateT withDungeon = gameReader.ReadUpdate()!;
+Check(withDungeon.Cards.Single().DungeonRoom == "Goblin Lair", "the room of the dungeon is named");
+Check(withDungeon.Players.Single() is { IsLocal: true, DungeonsCompleted: 3 }, "the dungeons completed are counted");
 
 FakeObject.Of(bear)["Counters"] = new Dictionary<MtgoCounter, int>
 {
@@ -267,7 +343,66 @@ Check(IsRejected([255, 255, 255, 255]), "an enormous frame is rejected before it
 Check(IsRejected([8, 0, 0, 0, 255, 255, 255, 127, 1, 2, 3, 4]), "garbage is rejected");
 Check(IsRejected(ProtocolWriter.ToFrame(new HelloT())), "a message that is not a command is rejected");
 
+// Between two games: a deck of 3 Shock and 1 Island, with 2 Negate in the sideboard.
+IDeck FakeDeck(Dictionary<string, List<ICardQuantityPair>> regions)
+{
+    IDeck deck = Fake<IDeck>(("Format", Fake<IPlayFormat>(("MinimumDeckSize", 4), ("MaximumSideboardSize", 2), ("Type", PlayFormatType.Constructed))));
+    FakeObject.Of(deck.Format!).Methods["CheckDeckLegality"] = arguments => ((IDeck)arguments[0]!).GetRegionCards(DeckRegion.MainDeck).Sum(pair => pair.Quantity) >= 4;
+    FakeObject.Of(deck).Methods["GetRegionCards"] = arguments => regions[((DeckRegion)arguments[0]!).DeckRegionCd].ToArray();
+    FakeObject.Of(deck).Methods["Clone"] = _ => FakeDeck(regions.ToDictionary(region => region.Key, region => region.Value.Select(pair => pair.Clone()).ToList()));
+    FakeObject.Of(deck).Methods["RemoveCardsFromRegion"] = arguments =>
+    {
+        var removed = ((IEnumerable<ICardQuantityPair>)arguments[1]!).ToList();
+        removed.ForEach(pair => regions[((DeckRegion)arguments[0]!).DeckRegionCd].First(known => known.CatalogId == pair.CatalogId).Quantity -= pair.Quantity);
+        return removed;
+    };
+    FakeObject.Of(deck).Methods["AddCardsToRegion"] = arguments =>
+    {
+        regions[((DeckRegion)arguments[0]!).DeckRegionCd].AddRange((IEnumerable<ICardQuantityPair>)arguments[1]!);
+        return true;
+    };
+    return deck;
+}
+ICardQuantityPair FakePair(int catalogId, string name, CardType types, int quantity)
+{
+    ICardQuantityPair pair = Fake<ICardQuantityPair>(("CatalogId", catalogId), ("Quantity", quantity),
+        ("CardDefinition", Fake<ICardDefinition>(("Id", catalogId), ("Name", name), ("Types", types))));
+    FakeObject.Of(pair).Methods["Clone"] = _ => FakePair(catalogId, name, types, pair.Quantity);
+    return pair;
+}
+IDeck matchDeck = FakeDeck(new()
+{
+    ["MainDeck"] = [FakePair(10, "Island", CardType.Land, 1), FakePair(30, "Shock", CardType.Instant, 3)],
+    ["Sideboard"] = [FakePair(20, "Negate", CardType.Instant, 2)],
+});
+IMatch match = Fake<IMatch>(("DeckForSideboarding", matchDeck), ("SideboardingEnds", DateTime.UnixEpoch.AddSeconds(90)),
+    ("Status", MatchStatuses.Joined | MatchStatuses.Sideboarding));
+SideboardingT sideboarding = SideboardDeck.Read(match);
+Check(sideboarding.Cards.Select(card => $"{card.MainCount}+{card.SideboardCount} {card.Name}").SequenceEqual(["0+2 Negate", "3+0 Shock", "1+0 Island"]),
+    "the deck is read, with the lands last");
+Check(sideboarding is { SecondsLeft: 90, MinimumMain: 4, MaximumSideboard: 2, IsSubmitted: false }, "and what the player has to know");
+Check(SideboardDeck.Submit(match, [10, 30, 30, 20]) is null, "a changed deck is sent");
+Check(MtgoPlay.SubmittedDeck!.GetRegionCards(DeckRegion.MainDeck).Where(pair => pair.CatalogId == 20).Sum(pair => pair.Quantity) == 1
+    && MtgoPlay.SubmittedDeck.GetRegionCards(DeckRegion.Sideboard).Sum(pair => pair.Quantity) == 2, "with the cards where the player wants them");
+Check(SideboardDeck.Read(match).Cards.Single(card => card.CatalogId == 30).MainCount == 3, "MTGO's own deck is not touched");
+Check(SideboardDeck.Submit(match, [10, 30, 30, 99]) is not null && SideboardDeck.Submit(match, [10, 10, 30, 30]) is not null,
+    "a card the player does not have is refused");
+Check(SideboardDeck.Submit(match, [10, 30, 30]) is not null, "and so is a deck the format does not allow");
+FakeObject.Of(match)["Status"] = MatchStatuses.Joined | MatchStatuses.EventUnderway;
+Check(SideboardDeck.Read(match).Cards.Count == 0 && SideboardDeck.Submit(match, [10, 30, 30, 20]) is not null, "during a game nothing can be changed");
+
 Console.WriteLine("OK");
+
+ActionT ReadPrompt(IGameAction gameAction)
+{
+    FakeObject.Of(game)["Prompt"] = Fake<IGamePrompt>(("Text", "Choose"), ("Options", new Dictionary<ActionType, IList<IGameAction>>
+    {
+        [ActionType.ChooseOption] = gameAction is ICardWishAction ? [] : [okAction],
+        [gameAction.ActionType] = [gameAction],
+    }));
+    PromptT? readPrompt = gameReader.ReadUpdate()!.Game?.Prompt;
+    return readPrompt!.Options.Single(option => option.Name != "OK" || option.OrderedIds.Count > 0);
+}
 
 string? Run(CommandT command) => CommandRunner.Run(game, command);
 
@@ -389,7 +524,7 @@ static T Fake<T>(params (string Name, object Value)[] values)
 }
 
 static IGameCard FakeCard(int id, string name, IGamePlayer owner, CardZone zone) => Fake<IGameCard>(
-    ("Id", id), ("Name", name), ("Owner", owner), ("Controller", owner), ("Zone", Fake<ICardZone>(("CardZone", zone), ("Player", owner))));
+    ("Id", id), ("Name", name), ("Subtypes", new List<string> { "Elf" }), ("Owner", owner), ("Controller", owner), ("Zone", Fake<ICardZone>(("CardZone", zone), ("Player", owner))));
 
 static ICardZone FakeZone(IEnumerable<IGameCard> cards)
 {

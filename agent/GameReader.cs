@@ -150,7 +150,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         Stops = GameMenu.ReadStops(_game, _stops),
     };
 
-    private static PlayerT ReadPlayer(IGamePlayer gamePlayer) => new()
+    private PlayerT ReadPlayer(IGamePlayer gamePlayer) => new()
     {
         Seat = Seat(gamePlayer),
         TargetId = gamePlayer.Id,
@@ -167,7 +167,31 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
             .Select(manaPoolItem => new ManaT { Color = ToProtocol<Color>(manaPoolItem.Color), Amount = manaPoolItem.Amount })
             .ToList(),
         AvatarId = gamePlayer.User?.CurrentAvatar?.CardDefinition?.Id ?? 0,
+        DungeonsCompleted = _game.DungeonCompletions?.Values.SelectMany(timesByPlayer => timesByPlayer)
+            .Where(entry => _game.GetPlayerByServerIndex(entry.Key) == gamePlayer).Sum(entry => entry.Value) ?? 0,
     };
+
+    // A dungeon has a line for each room: "Cave Entrance @- Scry 1."
+    private static string? DungeonRoomOf(IGameCard gameCard)
+    {
+        MatchCollection rooms = Regex.Matches(gameCard.RulesText ?? "", @"^(.+?) @- ", RegexOptions.Multiline);
+        return rooms.Count > 0 && gameCard.CurrentDungeonRoom >= 0 && gameCard.CurrentDungeonRoom < rooms.Count
+            ? rooms[gameCard.CurrentDungeonRoom].Groups[1].Value.Trim()
+            : null;
+    }
+
+    private static string TextOf(ICardAction cardAction, ITargetSet targetSet)
+    {
+        string? reminder = string.IsNullOrEmpty(targetSet.AdditionalReminderText)
+            ? null
+            : targetSet.GetAdditionalReminderText(cardAction);
+        if (reminder is null && targetSet.DoubleAmountAfter > 0)
+        {
+            int limit = targetSet.DoubleAmountAfter;
+            reminder = $"From {limit} on, the total is doubled: it cannot be {limit}-{(limit * 2) - 1}, or odd above that.";
+        }
+        return string.IsNullOrEmpty(reminder) ? targetSet.Description : $"{targetSet.Description} ({reminder})";
+    }
 
     private CardT ReadCard(IGameCard gameCard)
     {
@@ -187,6 +211,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
             AttachedToId = gameCard.CardAttachedTo?.Id ?? 0,
             Counters = [],
             Associations = [],
+            Subtypes = [],
             Actions = [],
         };
         if (!GameCapture.CanLocalPlayerSee(_game, gameCard))
@@ -198,6 +223,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         card.CatalogId = gameCard.Definition?.Id ?? 0;
         card.Name = gameCard.Name;
         card.Types = gameCard.Types.ToString();
+        card.Subtypes = gameCard.Subtypes?.ToList() ?? [];
         card.IsSummoningSick = gameCard.HasSummoningSickness;
         card.Power = gameCard.Power;
         card.Toughness = gameCard.Toughness;
@@ -212,6 +238,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
                 Kind = association.Value.ToString(),
                 TargetId = association.AssociatedTarget.Id,
             }).ToList() ?? [];
+        card.DungeonRoom = DungeonRoomOf(gameCard);
         card.Actions = gameCard.Actions?.Select(ReadAction).ToList() ?? [];
         return card;
     }
@@ -219,7 +246,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
     private ProtocolAction ReadAction(IGameAction gameAction, int index)
     {
         var cardAction = gameAction as ICardAction;
-        var choices = GameActions.ChoicesOf(_game, gameAction).Select(choice => choice.Name).ToList();
+        List<(string Name, int CatalogId, System.Action Choose)> choices = GameActions.ChoicesOf(_game, gameAction);
         ProtocolAction action = new()
         {
             Id = (uint)index,
@@ -230,9 +257,11 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
             TargetSets = [],
             Modes = [],
             Damage = [],
-            Choices = choices.Count <= GameActions.MaxChoices ? choices : [],
+            Choices = choices.Select(choice => choice.Name).ToList(),
+            ChoiceCatalogIds = choices.Exists(choice => choice.CatalogId != 0) ? choices.Select(choice => choice.CatalogId).ToList() : [],
+            OrderedIds = [],
             ConfirmText = GameActions.ConfirmTextOf(gameAction),
-            MustUseMtgo = choices.Count > GameActions.MaxChoices || !GameActions.IsSupported(gameAction),
+            MustUseMtgo = !GameActions.IsSupported(gameAction),
         };
         if (gameAction is ICombatDamageAssignmentAction combatDamageAssignmentAction)
         {
@@ -246,27 +275,43 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
                 Amount = distribution.Value,
             }).ToList();
         }
+        if (gameAction is IOrderingAction orderingAction)
+        {
+            action.Name = "OK"; // the same
+            action.IsDefault = true;
+            action.OrderedIds = orderingAction.OrderedTargets.Select(gameCard => gameCard.Id).ToList();
+        }
+        if (gameAction is INumericAction numericAction && GameActions.HasNumberToType(numericAction))
+        {
+            action.Number = new NumberRangeT
+            {
+                Minimum = numericAction.Minimum, Maximum = numericAction.Maximum, Initial = numericAction.Initial,
+            };
+        }
         if (cardAction is null)
             return action;
 
-        List<(byte Index, uint Id, string Text)> modes = GameActions.ModesOf(cardAction);
+        List<ChoosableMode> modes = GameActions.ModesOf(cardAction);
         if (GameActions.HasModesToChoose(cardAction))
         {
-            action.Modes = modes.Select(mode => new ModeT { Index = mode.Index, Text = mode.Text }).ToList();
+            action.Modes = modes.Select(mode => new ModeT
+            {
+                Index = mode.Index, Text = mode.Text, Maximum = mode.Maximum, Weight = mode.Weight,
+            }).ToList();
             action.ModeMinimum = (int)cardAction.ModeMinChoices;
             action.ModeMaximum = (int)cardAction.ModeMaxChoices;
         }
         else if (modes.Count > 0)
         {
             // MTGO lists the same action once for every combination of modes: the name alone would not tell them apart.
-            action.Name = string.Join(" + ", modes.Select(mode => mode.Text));
+            action.Name = string.Join(" + ", modes.SelectMany(mode => Enumerable.Repeat(mode.Text, mode.Maximum)));
         }
 
         if (GameActions.NeedsTargets(cardAction))
         {
             action.TargetSets = cardAction.Targets.Select(targetSet => new TargetSetT
             {
-                Text = targetSet.Description,
+                Text = TextOf(cardAction, targetSet),
                 Minimum = targetSet.MinimumTargets,
                 Maximum = targetSet.MaximumTargets,
                 LegalTargetIds = targetSet.LegalTargets?.Select(target => target.Id).ToList() ?? [],
@@ -276,6 +321,8 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
                 IsDistributed = targetSet.IsDistributedAmongTargets,
                 TotalToAssign = targetSet.TotalToAssign,
                 MustAssignAll = GameActions.MustAssignAll(targetSet),
+                ConfirmsOwn = cardAction.ConfirmBeforeTargetingOwnCard || targetSet.ConfirmBeforeTargetingOwnCard,
+                Comments = targetSet.Comments?.Count > 1 ? targetSet.Comments : [],
             }).ToList();
         }
         return action;

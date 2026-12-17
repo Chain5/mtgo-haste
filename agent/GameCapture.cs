@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Play;
 
@@ -59,7 +58,7 @@ public sealed class GameCapture(IGame _game)
     }
 
     private static string ToJson(string kind, object value) =>
-        JsonSerializer.Serialize(new Dictionary<string, object> { [kind] = value });
+        JsonText.Of(new Dictionary<string, object> { [kind] = value });
 
     // One property that MTGO refuses to give must not cost the whole reading: its error is written in its place.
     private static Dictionary<string, object?> Read(Dictionary<string, Func<object?>> fields)

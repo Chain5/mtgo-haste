@@ -20,6 +20,12 @@ struct PromptButton {
     Interaction::Button button;
 };
 
+constexpr std::size_t MaxChoiceButtons = 24;
+
+bool isListed(const protocol::ActionT& action) {
+    return action.number || !action.choice_catalog_ids.empty() || action.choices.size() > MaxChoiceButtons;
+}
+
 bool mustAnswerInMtgo(const GameState& gameState) {
     const auto& prompt = gameState.game().prompt;
     return prompt && std::ranges::any_of(prompt->options, [](const auto& option) { return option->must_use_mtgo; });
@@ -31,6 +37,10 @@ std::vector<PromptButton> promptButtons(const GameState& gameState) {
         return promptButtons; // Not even OK: in MTGO it would confirm an order or a division the player has not seen.
     }
     for (const auto& option : gameState.game().prompt->options) {
+        if (isListed(*option)) {
+            promptButtons.push_back({option.get(), 0, {"Choose"}});
+            continue;
+        }
         if (option->choices.empty()) {
             promptButtons.push_back({option.get(), 0, {option->name, option->is_default}});
         }
@@ -53,9 +63,25 @@ std::vector<protocol::DamageShareT> damageToDivide(const GameState& gameState) {
     return shares;
 }
 
+std::vector<std::int32_t> cardsToOrder(const GameState& gameState) {
+    if (gameState.game().prompt && !mustAnswerInMtgo(gameState)) {
+        for (const auto& option : gameState.game().prompt->options) {
+            if (!option->ordered_ids.empty()) {
+                return option->ordered_ids;
+            }
+        }
+    }
+    return {};
+}
+
 template <typename T>
 bool isIn(const std::vector<T>& values, int value) {
     return std::ranges::find(values, value) != values.end();
+}
+
+bool isLocal(const GameState& gameState, std::uint8_t seat) {
+    const auto player = gameState.playersBySeat().find(seat);
+    return player != gameState.playersBySeat().end() && player->second.is_local;
 }
 
 int countDifferent(const std::vector<std::int32_t>& targetIds) {
@@ -66,10 +92,14 @@ int countDifferent(const std::vector<std::int32_t>& targetIds) {
 
 void Interaction::clickCard(const GameState& gameState, std::int32_t cardId, Click click) {
     if (step_ == Step::Targets) {
-        clickTarget(cardId);
+        clickTarget(&gameState, cardId);
         return;
     }
     cancel();
+    if (orderOf(cardId) > 0) {
+        pickInOrder(cardId);
+        return;
+    }
     const auto card = gameState.cardsById().find(cardId);
     if (card == gameState.cardsById().end() || card->second.actions.empty() || answerSeconds_ > 0) {
         return;
@@ -95,7 +125,14 @@ void Interaction::clickCard(const GameState& gameState, std::int32_t cardId, Cli
 
 void Interaction::clickPlayer(std::int32_t targetId) {
     if (step_ == Step::Targets) {
-        clickTarget(targetId);
+        clickTarget(nullptr, targetId);
+    }
+}
+
+void Interaction::choose(std::int32_t choice) {
+    if (listedChoice() != nullptr) {
+        command_.choice = choice;
+        proceedTo(Step::Modes);
     }
 }
 
@@ -121,7 +158,9 @@ void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
         if (answerSeconds_ <= 0) {
             const PromptButton pressed = promptButtons(gameState)[buttonIndex];
             protocol::ActionT option = *pressed.option;
-            option.choices.clear(); // the button was the choice
+            if (!isListed(option)) {
+                option.choices.clear(); // the button was the choice
+            }
             command_.choice = pressed.choice;
             if (!option.damage.empty()) {
                 auto division = std::make_unique<protocol::TargetChoiceT>();
@@ -129,6 +168,11 @@ void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
                     division->target_ids.insert(division->target_ids.end(), static_cast<std::size_t>(share.amount), share.target_id);
                 }
                 command_.targets.push_back(std::move(division));
+            }
+            if (!option.ordered_ids.empty()) {
+                auto order = std::make_unique<protocol::TargetChoiceT>();
+                order->target_ids = order_;
+                command_.targets.push_back(std::move(order));
             }
             cardName_.clear();
             start(0, option);
@@ -148,7 +192,12 @@ void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
         pressMode(buttonIndex);
         break;
     case Step::Targets:
-        finishTargetSet();
+        if (ownTargetName_.empty()) {
+            finishTargetSet();
+        } else {
+            ownTargetName_.clear(); // Yes
+            finishIfFull();
+        }
         break;
     }
 }
@@ -173,8 +222,10 @@ void Interaction::cancel() {
     step_ = Step::Idle;
     menu_.clear();
     command_ = {};
-    targetSetIndex_ = 0;
+    neededSets_.clear();
+    neededSetIndex_ = 0;
     chosenTargetIds_.clear();
+    ownTargetName_.clear();
     notice_.clear();
 }
 
@@ -186,6 +237,18 @@ void Interaction::onTableChanged(const GameState& gameState) {
     if (offered != offeredDamage_) {
         damage_ = offered;
         offeredDamage_ = std::move(offered);
+    }
+    if (std::vector<std::int32_t> offeredOrder = cardsToOrder(gameState); offeredOrder != offeredOrder_) {
+        order_ = offeredOrder;
+        offeredOrder_ = std::move(offeredOrder);
+        pickedCount_ = 0;
+    }
+    // A list opens by itself. Cancel closes it, to look at the table or to use another option.
+    const std::vector<PromptButton> options = promptButtons(gameState);
+    if (const auto listed = std::ranges::find_if(options, [](const PromptButton& option) { return isListed(*option.option); });
+        listed != options.end()) {
+        cardName_.clear();
+        start(0, *listed->option);
     }
 }
 
@@ -214,6 +277,9 @@ std::string Interaction::text(const GameState& gameState) const {
         if (!damage_.empty()) {
             text += "\n\nStill to assign: " + std::to_string(unassignedDamage());
         }
+        if (!order_.empty()) {
+            text += "\n\nClick the cards in the order you want, the first one first.";
+        }
         break;
     case Step::Action:
         text = cardName_;
@@ -222,13 +288,29 @@ std::string Interaction::text(const GameState& gameState) const {
         text = toPlainText(action_.confirm_text);
         break;
     case Step::Choice:
-        text = action_.name;
+        text = command_.card_id == 0 && gameState.game().prompt ? toPlainText(gameState.game().prompt->text) : action_.name;
         break;
     case Step::Modes:
         text = cardName_ + ": choose";
+        if (action_.mode_maximum > 1) {
+            text += action_.mode_minimum == action_.mode_maximum ? " " : " up to ";
+            text += std::to_string(action_.mode_maximum);
+        }
+        if (std::ranges::any_of(action_.modes, [](const auto& mode) { return mode->maximum > 1; })) {
+            text += "\n\nClick one again to choose it once more.";
+        }
         break;
     case Step::Targets:
+        if (!ownTargetName_.empty()) {
+            return "Do you want to target your own " + ownTargetName_ + "?";
+        }
         text = toPlainText(targetSet().text);
+        if (targetSet().comments.size() > chosenTargetIds_.size()) {
+            text += "\n\nNow: " + toPlainText(targetSet().comments[chosenTargetIds_.size()]);
+        }
+        if (targetSet().maximum > 1 && !targetSet().is_distributed) {
+            text += "\n\nChosen: " + std::to_string(chosenTargetIds_.size());
+        }
         if (targetSet().is_distributed) {
             text += "\n\nAssigned: " + std::to_string(chosenTargetIds_.size());
             if (targetSet().must_assign_all) {
@@ -261,20 +343,26 @@ std::vector<Interaction::Button> Interaction::buttons(const GameState& gameState
         buttons.push_back({"Go on"});
         break;
     case Step::Choice:
-        for (const std::string& choice : action_.choices) {
-            buttons.push_back({choice});
+        if (!isListed(action_)) {
+            for (const std::string& choice : action_.choices) {
+                buttons.push_back({choice});
+            }
         }
         break;
     case Step::Modes:
         for (const auto& mode : action_.modes) {
-            buttons.push_back({(isModeChosen(mode->index) ? "[x] " : "") + toPlainText(mode->text)});
+            const auto count = std::ranges::count(command_.modes, mode->index);
+            const std::string mark = count > 1 ? "[x" + std::to_string(count) + "] " : count == 1 ? "[x] " : "";
+            buttons.push_back({mark + toPlainText(mode->text)});
         }
         if (canFinishModes()) {
             buttons.push_back({"Done", true});
         }
         break;
     case Step::Targets:
-        if (canFinishTargetSet()) {
+        if (!ownTargetName_.empty()) {
+            buttons.push_back({"Yes"});
+        } else if (canFinishTargetSet()) {
             buttons.push_back({"Done", true});
         }
         break;
@@ -284,7 +372,7 @@ std::vector<Interaction::Button> Interaction::buttons(const GameState& gameState
 }
 
 bool Interaction::isLegalTarget(std::int32_t targetId) const {
-    return step_ == Step::Targets && isIn(targetSet().legal_target_ids, targetId);
+    return step_ == Step::Targets && ownTargetName_.empty() && isIn(targetSet().legal_target_ids, targetId);
 }
 
 int Interaction::timesChosen(std::int32_t targetId) const {
@@ -302,6 +390,15 @@ std::optional<Interaction::Damage> Interaction::damageOn(std::int32_t targetId) 
     }
     return Damage{share->amount, !isWaiting() && share->amount > share->minimum,
                   !isWaiting() && share->amount < share->maximum && unassignedDamage() > 0};
+}
+
+int Interaction::orderOf(std::int32_t cardId) const {
+    const auto place = std::ranges::find(order_, cardId);
+    return step_ != Step::Idle || isWaiting() || place == order_.end() ? 0 : static_cast<int>(place - order_.begin()) + 1;
+}
+
+const protocol::ActionT* Interaction::listedChoice() const {
+    return step_ == Step::Choice && isListed(action_) ? &action_ : nullptr;
 }
 
 void Interaction::start(std::int32_t cardId, const protocol::ActionT& action) {
@@ -322,7 +419,7 @@ void Interaction::proceedTo(Step step) {
         step_ = Step::Confirm;
         return;
     }
-    if (step <= Step::Choice && !action_.choices.empty()) {
+    if (step <= Step::Choice && (!action_.choices.empty() || action_.number)) {
         step_ = Step::Choice;
         return;
     }
@@ -330,9 +427,20 @@ void Interaction::proceedTo(Step step) {
         step_ = Step::Modes;
         return;
     }
-    for (; targetSetIndex_ < action_.target_sets.size(); ++targetSetIndex_) {
-        const bool isNeeded = targetSet().mode < 0 || isModeChosen(targetSet().mode);
-        if (isNeeded && !targetSet().legal_target_ids.empty()) {
+    if (neededSets_.empty()) {
+        std::ranges::sort(command_.modes);
+        std::vector<int> modes(command_.modes.begin(), command_.modes.end());
+        modes.insert(modes.begin(), -1); // the sets that are needed whatever the modes
+        for (const int mode : modes) {
+            for (std::size_t index = 0; index < action_.target_sets.size(); ++index) {
+                if (action_.target_sets[index]->mode == mode) {
+                    neededSets_.push_back(index);
+                }
+            }
+        }
+    }
+    for (; neededSetIndex_ < neededSets_.size(); ++neededSetIndex_) {
+        if (!targetSet().legal_target_ids.empty()) {
             step_ = Step::Targets;
             return;
         }
@@ -349,36 +457,74 @@ void Interaction::pressMode(std::size_t modeIndex) {
         proceedTo(Step::Targets); // Done
         return;
     }
-    const std::uint8_t mode = action_.modes[modeIndex]->index;
-    if (isModeChosen(mode)) {
-        std::erase(command_.modes, mode);
-    } else if (static_cast<int>(command_.modes.size()) < action_.mode_maximum) {
-        command_.modes.push_back(mode);
+    const protocol::ModeT& mode = *action_.modes[modeIndex];
+    if (canAddMode(mode)) {
+        command_.modes.push_back(mode.index);
+    } else {
+        std::erase(command_.modes, mode.index);
     }
     if (action_.mode_minimum == 1 && action_.mode_maximum == 1 && canFinishModes()) {
         proceedTo(Step::Targets); // "Choose one": the click says it all.
     }
 }
 
-void Interaction::clickTarget(std::int32_t targetId) {
+bool Interaction::canAddMode(const protocol::ModeT& mode) const {
+    int weight = mode.weight;
+    for (const auto& other : action_.modes) {
+        weight += static_cast<int>(std::ranges::count(command_.modes, other->index)) * other->weight;
+    }
+    return std::ranges::count(command_.modes, mode.index) < mode.maximum && weight <= action_.mode_maximum;
+}
+
+// The cards already clicked stay first, this one goes after them. Clicking one of those, or after the last: from the start.
+void Interaction::pickInOrder(std::int32_t cardId) {
+    const auto place = std::ranges::find(order_, cardId);
+    if (static_cast<std::size_t>(place - order_.begin()) < pickedCount_) {
+        pickedCount_ = 0;
+    }
+    std::rotate(order_.begin() + static_cast<std::ptrdiff_t>(pickedCount_), place, place + 1);
+    ++pickedCount_;
+}
+
+// Without a game state for a player, who needs no confirmation.
+void Interaction::clickTarget(const GameState* gameState, std::int32_t targetId) {
     if (!isLegalTarget(targetId)) {
         return;
     }
     const bool isChosen = isIn(chosenTargetIds_, targetId);
     const bool hasRoom = isChosen || countDifferent(chosenTargetIds_) < targetSet().maximum;
+    const auto add = [&] {
+        chosenTargetIds_.push_back(targetId);
+        if (gameState != nullptr && targetSet().confirms_own && !isChosen) {
+            const auto card = gameState->cardsById().find(targetId);
+            if (card != gameState->cardsById().end() && isLocal(*gameState, card->second.controller_seat)) {
+                ownTargetName_ = card->second.name;
+            }
+        }
+    };
 
     if (targetSet().is_distributed) {
         if (hasRoom && static_cast<int>(chosenTargetIds_.size()) < targetSet().total_to_assign) {
-            chosenTargetIds_.push_back(targetId);
+            add();
         }
         return; // Always closed with Done: the player wants to look at the division.
     }
     if (isChosen) {
-        std::erase(chosenTargetIds_, targetId);
+        // When each target has its own effect, only the last one: the others would change theirs.
+        if (targetSet().comments.empty() || chosenTargetIds_.back() == targetId) {
+            std::erase(chosenTargetIds_, targetId);
+        }
     } else if (hasRoom) {
-        chosenTargetIds_.push_back(targetId);
+        add();
     }
+    finishIfFull();
+}
+
+void Interaction::finishIfFull() {
     const auto chosenCount = chosenTargetIds_.size();
+    if (!ownTargetName_.empty() || targetSet().is_distributed) {
+        return;
+    }
     if (static_cast<int>(chosenCount) == targetSet().maximum || chosenCount == targetSet().legal_target_ids.size()) {
         finishTargetSet();
     }
@@ -400,15 +546,11 @@ void Interaction::finishTargetSet() {
         return;
     }
     auto targetChoice = std::make_unique<protocol::TargetChoiceT>();
-    targetChoice->target_set = static_cast<std::int32_t>(targetSetIndex_);
+    targetChoice->target_set = static_cast<std::int32_t>(neededSets_[neededSetIndex_]);
     targetChoice->target_ids = std::exchange(chosenTargetIds_, {});
     command_.targets.push_back(std::move(targetChoice));
-    ++targetSetIndex_;
+    ++neededSetIndex_;
     proceedTo(Step::Targets);
-}
-
-bool Interaction::isModeChosen(int mode) const {
-    return isIn(command_.modes, mode);
 }
 
 bool Interaction::canFinishModes() const {

@@ -226,6 +226,10 @@ void CardView::drawState() {
         drawBox({{0, 40 * unit}, {size.x, 11 * unit}}, BadgeColor, 0);
         write(card_.name.substr(0, card_.name.find(" from ")), 48, 7, godot::HORIZONTAL_ALIGNMENT_CENTER, White);
     }
+    if (!card_.dungeon_room.empty()) {
+        drawBox({{0, 40 * unit}, {size.x, 11 * unit}}, BadgeColor, 0);
+        write(card_.dungeon_room, 48, 7, godot::HORIZONTAL_ALIGNMENT_CENTER, White);
+    }
     float counterY = 62;
     for (const auto& counter : card_.counters) {
         drawBox({{0, (counterY - 7) * unit}, {size.x * 0.75F, 9 * unit}}, BadgeColor, 2);

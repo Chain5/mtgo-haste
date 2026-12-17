@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "core/choice_list.h"
 #include "core/playable.h"
 #include "core/frame_reader.h"
 #include "core/frame_writer.h"
@@ -15,6 +16,7 @@
 #include "core/interaction.h"
 #include "core/prompt_text.h"
 #include "core/replay.h"
+#include "core/sideboard.h"
 #include "core/table_layout.h"
 
 namespace protocol = Haste::Protocol;
@@ -272,6 +274,14 @@ std::unique_ptr<protocol::TargetSetT> targetSet(int minimum, int maximum, std::v
     return targetSet;
 }
 
+// The prompt asks this, next to OK.
+haste::GameState stateWithOption(protocol::ActionT option) {
+    protocol::UpdateT update = tableWithAction({});
+    option.id = 1;
+    update.game->prompt->options.push_back(std::make_unique<protocol::ActionT>(option));
+    return stateOf(update);
+}
+
 void answersThePrompt() {
     const haste::GameState gameState = stateOf(tableWithAction({}));
     haste::Interaction interaction;
@@ -478,6 +488,119 @@ void choosesModes() {
     CHECK(command->targets.size() == 1 && command->targets[0]->target_set == 1); // the other mode asks nothing
 }
 
+// Choose three, the first up to three times with a target each, the second once, for two.
+void choosesTheSameModeTwice() {
+    protocol::ActionT cast;
+    for (const std::uint8_t index : {0, 1}) {
+        cast.modes.push_back(std::make_unique<protocol::ModeT>());
+        cast.modes.back()->index = index;
+        cast.modes.back()->text = index == 0 ? "Bounce" : "Draw";
+    }
+    cast.modes[0]->maximum = 3;
+    cast.modes[1]->weight = 2;
+    cast.target_sets.push_back(targetSet(1, 1, {7, 9}, 0));
+    cast.target_sets.push_back(targetSet(1, 1, {8}));
+    cast.mode_minimum = 2;
+    cast.mode_maximum = 3;
+    const haste::GameState gameState = stateOf(tableWithAction(cast));
+    haste::Interaction interaction;
+
+    interaction.clickCard(gameState, 20);
+    interaction.press(gameState, 0);
+    interaction.press(gameState, 0);
+    CHECK(interaction.buttons(gameState)[0].text == "[x2] Bounce");
+    interaction.press(gameState, 1); // it weighs two, and there is room for one
+    CHECK(interaction.buttons(gameState)[1].text == "Draw");
+    interaction.press(gameState, 0);
+    interaction.press(gameState, 0); // once more than allowed: from zero
+    CHECK(interaction.buttons(gameState)[0].text == "Bounce");
+    interaction.press(gameState, 0);
+    interaction.press(gameState, 0);
+    interaction.pressDefault(gameState);
+    interaction.clickCard(gameState, 8); // what is asked whatever the modes comes first
+    interaction.clickCard(gameState, 7);
+    interaction.clickCard(gameState, 9);
+    const auto command = interaction.takeCommand();
+    CHECK(command && (command->modes == std::vector<std::uint8_t>{0, 0}) && command->targets.size() == 3);
+    CHECK(command->targets[0]->target_set == 1 && command->targets[1]->target_set == 0 && command->targets[2]->target_set == 0);
+    CHECK(command->targets[1]->target_ids.front() == 7 && command->targets[2]->target_ids.front() == 9);
+}
+
+void putsCardsInOrder() {
+    protocol::UpdateT update = tableWithAction({});
+    update.game->prompt->options.back()->ordered_ids = {7, 8, 9};
+    const haste::GameState gameState = stateOf(update);
+    haste::Interaction interaction;
+    interaction.onTableChanged(gameState);
+    CHECK(interaction.orderOf(7) == 1 && interaction.orderOf(9) == 3 && interaction.orderOf(20) == 0);
+    interaction.clickCard(gameState, 9);
+    interaction.clickCard(gameState, 8);
+    interaction.onTableChanged(gameState); // a clock or another card: the same question
+    CHECK(interaction.orderOf(9) == 1 && interaction.orderOf(8) == 2 && interaction.orderOf(7) == 3);
+    interaction.clickCard(gameState, 7);
+    interaction.clickCard(gameState, 8); // all clicked: this one starts again
+    CHECK(interaction.orderOf(8) == 1 && interaction.orderOf(9) == 2);
+    interaction.pressDefault(gameState);
+    CHECK((interaction.takeCommand()->targets.at(0)->target_ids == std::vector<std::int32_t>{8, 9, 7}));
+}
+
+void choosesFromAList() {
+    protocol::ActionT option;
+    option.name = "Creature type";
+    option.choices.assign(30, "Elf");
+    const haste::GameState withList = stateWithOption(option);
+    haste::Interaction interaction;
+    interaction.onTableChanged(withList);
+    CHECK(interaction.listedChoice() != nullptr && interaction.buttons(withList).size() == 1); // only Cancel
+    interaction.cancel();
+    CHECK(interaction.listedChoice() == nullptr && interaction.buttons(withList).size() == 2); // OK and Choose
+    interaction.press(withList, 1);
+    interaction.choose(29);
+    const auto command = interaction.takeCommand();
+    CHECK(command && command->action_id == 1 && command->choice == 29);
+
+    option.choices.clear();
+    option.number = std::make_unique<protocol::NumberRangeT>();
+    interaction.onTableChanged(stateWithOption(option));
+    CHECK(interaction.listedChoice()->number);
+    interaction.choose(100);
+    CHECK(interaction.takeCommand()->choice == 100);
+    interaction.choose(5); // nothing is asked any more
+    CHECK(!interaction.takeCommand());
+
+    protocol::UpdateT update = tableWithAction({});
+    update.cards.back()->subtypes = {"Goblin", "Wizard"};
+    const haste::ChoiceList choiceList({"Angel", "Lim-D\xC3\xBBl", "Wizard", "Hobgoblin", "Goblin"}, stateOf(update));
+    CHECK((choiceList.find("", 3) == std::vector<std::size_t>{2, 4, 0}));
+    CHECK((choiceList.find("goblin", 9) == std::vector<std::size_t>{4, 3}));
+    CHECK((choiceList.find("DUL", 9) == std::vector<std::size_t>{1}) && choiceList.find("elf", 9).empty());
+}
+
+void confirmsItsOwnTarget() {
+    protocol::ActionT cast;
+    cast.target_sets.push_back(targetSet(1, 1, {7, 20}));
+    cast.target_sets.back()->confirms_own = true;
+    protocol::UpdateT update = tableWithAction(cast);
+    update.cards.push_back(makeCard(7, 0, protocol::Zone::Battlefield));
+    update.cards.back()->controller_seat = 2;
+    update.cards.front()->controller_seat = 1;
+    update.players.push_back(std::make_unique<protocol::PlayerT>());
+    update.players.back()->seat = 1;
+    update.players.back()->is_local = true;
+    const haste::GameState gameState = stateOf(update);
+    haste::Interaction interaction;
+
+    interaction.clickCard(gameState, 20);
+    interaction.clickCard(gameState, 20);
+    CHECK(!interaction.takeCommand() && interaction.text(gameState) == "Do you want to target your own Island?");
+    interaction.press(gameState, 0);
+    CHECK(interaction.takeCommand()->targets.at(0)->target_ids.front() == 20);
+    interaction.onTableChanged(gameState);
+    interaction.clickCard(gameState, 20);
+    interaction.clickCard(gameState, 7); // the opponent's: no question
+    CHECK(interaction.takeCommand());
+}
+
 void leavesToMtgoWhatItCannotDo() {
     protocol::UpdateT update = tableWithAction({});
     update.game->prompt->options.push_back(std::make_unique<protocol::ActionT>());
@@ -680,6 +803,50 @@ void groupsCreatures() {
     CHECK(distance(3) > width / 2 && distance(4) > width / 2 && distance(5) > width / 2);
 }
 
+void changesTheDeck() {
+    protocol::SideboardingT message;
+    message.minimum_main = 4;
+    message.maximum_sideboard = 2;
+    message.seconds_left = 90;
+    const auto add = [&](std::int32_t catalogId, int mainCount, int sideboardCount) {
+        auto card = std::make_unique<protocol::DeckCardT>();
+        card->catalog_id = catalogId;
+        card->main_count = mainCount;
+        card->sideboard_count = sideboardCount;
+        message.cards.push_back(std::move(card));
+    };
+    add(20, 0, 2);
+    add(30, 4, 0);
+    haste::Sideboard sideboard;
+    const auto apply = [&] {
+        flatbuffers::FlatBufferBuilder builder;
+        builder.Finish(protocol::CreateSideboarding(builder, &message));
+        sideboard.apply(*flatbuffers::GetRoot<protocol::Sideboarding>(builder.GetBufferPointer()));
+    };
+    apply();
+    CHECK(sideboard.isOpen() && !sideboard.hasChanged() && sideboard.problem().empty() && sideboard.secondsLeft() == 90);
+
+    sideboard.toSideboard(1);
+    CHECK(sideboard.mainCount() == 3 && sideboard.sideboardCount() == 3 && !sideboard.problem().empty());
+    sideboard.toMain(0, 5); // no more than there are
+    CHECK(sideboard.mainCount() == 5 && sideboard.sideboardCount() == 1 && sideboard.problem().empty());
+
+    message.seconds_left = 60;
+    apply(); // the same deck again: what was moved stays
+    CHECK(sideboard.mainCount() == 5 && sideboard.hasChanged() && sideboard.secondsLeft() == 60);
+
+    CHECK((sideboard.submit().main_deck_ids == std::vector<std::int32_t>{20, 20, 30, 30, 30}));
+    sideboard.toMain(1);
+    CHECK(sideboard.isSubmitted() && sideboard.mainCount() == 5);
+    sideboard.onRefused("No");
+    sideboard.undoChanges();
+    CHECK(!sideboard.isSubmitted() && !sideboard.hasChanged());
+
+    message.cards.clear();
+    apply();
+    CHECK(!sideboard.isOpen());
+}
+
 } // namespace
 
 int main(int argumentCount, char** arguments) {
@@ -703,11 +870,16 @@ int main(int argumentCount, char** arguments) {
         knowsWhatCanBePaid();
         opensAPile();
         choosesModes();
+        choosesTheSameModeTwice();
+        putsCardsInOrder();
+        choosesFromAList();
+        confirmsItsOwnTarget();
         leavesToMtgoWhatItCannotDo();
         findsWhatIsUnderTheMouse();
         keepsThePreviewInTheWindow();
         replaysAtThePaceOfTheGame();
         cleansThePromptText();
+        changesTheDeck();
         ordersTheHand();
         groupsLands();
         groupsCreatures();

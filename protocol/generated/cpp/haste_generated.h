@@ -24,6 +24,10 @@ struct Action;
 struct ActionBuilder;
 struct ActionT;
 
+struct NumberRange;
+struct NumberRangeBuilder;
+struct NumberRangeT;
+
 struct DamageShare;
 struct DamageShareBuilder;
 struct DamageShareT;
@@ -92,6 +96,14 @@ struct CommandRefused;
 struct CommandRefusedBuilder;
 struct CommandRefusedT;
 
+struct DeckCard;
+struct DeckCardBuilder;
+struct DeckCardT;
+
+struct Sideboarding;
+struct SideboardingBuilder;
+struct SideboardingT;
+
 struct Envelope;
 struct EnvelopeBuilder;
 struct EnvelopeT;
@@ -100,6 +112,8 @@ bool operator==(const HelloT &lhs, const HelloT &rhs);
 bool operator!=(const HelloT &lhs, const HelloT &rhs);
 bool operator==(const ActionT &lhs, const ActionT &rhs);
 bool operator!=(const ActionT &lhs, const ActionT &rhs);
+bool operator==(const NumberRangeT &lhs, const NumberRangeT &rhs);
+bool operator!=(const NumberRangeT &lhs, const NumberRangeT &rhs);
 bool operator==(const DamageShareT &lhs, const DamageShareT &rhs);
 bool operator!=(const DamageShareT &lhs, const DamageShareT &rhs);
 bool operator==(const ModeT &lhs, const ModeT &rhs);
@@ -134,11 +148,15 @@ bool operator==(const TargetChoiceT &lhs, const TargetChoiceT &rhs);
 bool operator!=(const TargetChoiceT &lhs, const TargetChoiceT &rhs);
 bool operator==(const CommandRefusedT &lhs, const CommandRefusedT &rhs);
 bool operator!=(const CommandRefusedT &lhs, const CommandRefusedT &rhs);
+bool operator==(const DeckCardT &lhs, const DeckCardT &rhs);
+bool operator!=(const DeckCardT &lhs, const DeckCardT &rhs);
+bool operator==(const SideboardingT &lhs, const SideboardingT &rhs);
+bool operator!=(const SideboardingT &lhs, const SideboardingT &rhs);
 bool operator==(const EnvelopeT &lhs, const EnvelopeT &rhs);
 bool operator!=(const EnvelopeT &lhs, const EnvelopeT &rhs);
 
 enum class ProtocolVersion : uint16_t {
-  Current = 6,
+  Current = 8,
   MIN = Current,
   MAX = Current
 };
@@ -490,33 +508,36 @@ enum class CommandKind : uint8_t {
   Menu = 1,
   Stop = 2,
   Chat = 3,
+  Sideboard = 4,
   MIN = Action,
-  MAX = Chat
+  MAX = Sideboard
 };
 
-inline const CommandKind (&EnumValuesCommandKind())[4] {
+inline const CommandKind (&EnumValuesCommandKind())[5] {
   static const CommandKind values[] = {
     CommandKind::Action,
     CommandKind::Menu,
     CommandKind::Stop,
-    CommandKind::Chat
+    CommandKind::Chat,
+    CommandKind::Sideboard
   };
   return values;
 }
 
 inline const char * const *EnumNamesCommandKind() {
-  static const char * const names[5] = {
+  static const char * const names[6] = {
     "Action",
     "Menu",
     "Stop",
     "Chat",
+    "Sideboard",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameCommandKind(CommandKind e) {
-  if (::flatbuffers::IsOutRange(e, CommandKind::Action, CommandKind::Chat)) return "";
+  if (::flatbuffers::IsOutRange(e, CommandKind::Action, CommandKind::Sideboard)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesCommandKind()[index];
 }
@@ -527,35 +548,38 @@ enum class Message : uint8_t {
   Update = 2,
   Command = 3,
   CommandRefused = 4,
+  Sideboarding = 5,
   MIN = NONE,
-  MAX = CommandRefused
+  MAX = Sideboarding
 };
 
-inline const Message (&EnumValuesMessage())[5] {
+inline const Message (&EnumValuesMessage())[6] {
   static const Message values[] = {
     Message::NONE,
     Message::Hello,
     Message::Update,
     Message::Command,
-    Message::CommandRefused
+    Message::CommandRefused,
+    Message::Sideboarding
   };
   return values;
 }
 
 inline const char * const *EnumNamesMessage() {
-  static const char * const names[6] = {
+  static const char * const names[7] = {
     "NONE",
     "Hello",
     "Update",
     "Command",
     "CommandRefused",
+    "Sideboarding",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameMessage(Message e) {
-  if (::flatbuffers::IsOutRange(e, Message::NONE, Message::CommandRefused)) return "";
+  if (::flatbuffers::IsOutRange(e, Message::NONE, Message::Sideboarding)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesMessage()[index];
 }
@@ -580,6 +604,10 @@ template<> struct MessageTraits<Haste::Protocol::CommandRefused> {
   static const Message enum_value = Message::CommandRefused;
 };
 
+template<> struct MessageTraits<Haste::Protocol::Sideboarding> {
+  static const Message enum_value = Message::Sideboarding;
+};
+
 template<typename T> struct MessageUnionTraits {
   static const Message enum_value = Message::NONE;
 };
@@ -598,6 +626,10 @@ template<> struct MessageUnionTraits<Haste::Protocol::CommandT> {
 
 template<> struct MessageUnionTraits<Haste::Protocol::CommandRefusedT> {
   static const Message enum_value = Message::CommandRefused;
+};
+
+template<> struct MessageUnionTraits<Haste::Protocol::SideboardingT> {
+  static const Message enum_value = Message::Sideboarding;
 };
 
 struct MessageUnion {
@@ -662,6 +694,14 @@ struct MessageUnion {
     return type == Message::CommandRefused ?
       reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(value) : nullptr;
   }
+  Haste::Protocol::SideboardingT *AsSideboarding() {
+    return type == Message::Sideboarding ?
+      reinterpret_cast<Haste::Protocol::SideboardingT *>(value) : nullptr;
+  }
+  const Haste::Protocol::SideboardingT *AsSideboarding() const {
+    return type == Message::Sideboarding ?
+      reinterpret_cast<const Haste::Protocol::SideboardingT *>(value) : nullptr;
+  }
 };
 
 
@@ -686,6 +726,10 @@ inline bool operator==(const MessageUnion &lhs, const MessageUnion &rhs) {
     case Message::CommandRefused: {
       return *(reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(lhs.value)) ==
              *(reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(rhs.value));
+    }
+    case Message::Sideboarding: {
+      return *(reinterpret_cast<const Haste::Protocol::SideboardingT *>(lhs.value)) ==
+             *(reinterpret_cast<const Haste::Protocol::SideboardingT *>(rhs.value));
     }
     default: {
       return false;
@@ -790,6 +834,9 @@ struct ActionT : public ::flatbuffers::NativeTable {
   bool must_use_mtgo = false;
   std::vector<std::unique_ptr<Haste::Protocol::DamageShareT>> damage{};
   std::string mana_cost{};
+  std::unique_ptr<Haste::Protocol::NumberRangeT> number{};
+  std::vector<int32_t> choice_catalog_ids{};
+  std::vector<int32_t> ordered_ids{};
   ActionT() = default;
   ActionT(const ActionT &o);
   ActionT(ActionT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -812,7 +859,10 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_CONFIRM_TEXT = 22,
     VT_MUST_USE_MTGO = 24,
     VT_DAMAGE = 26,
-    VT_MANA_COST = 28
+    VT_MANA_COST = 28,
+    VT_NUMBER = 30,
+    VT_CHOICE_CATALOG_IDS = 32,
+    VT_ORDERED_IDS = 34
   };
   uint32_t id() const {
     return GetField<uint32_t>(VT_ID, 0);
@@ -853,6 +903,15 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *mana_cost() const {
     return GetPointer<const ::flatbuffers::String *>(VT_MANA_COST);
   }
+  const Haste::Protocol::NumberRange *number() const {
+    return GetPointer<const Haste::Protocol::NumberRange *>(VT_NUMBER);
+  }
+  const ::flatbuffers::Vector<int32_t> *choice_catalog_ids() const {
+    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_CHOICE_CATALOG_IDS);
+  }
+  const ::flatbuffers::Vector<int32_t> *ordered_ids() const {
+    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_ORDERED_IDS);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint32_t>(verifier, VT_ID, 4) &&
@@ -879,6 +938,12 @@ struct Action FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVectorOfTables(damage()) &&
            VerifyOffset(verifier, VT_MANA_COST) &&
            verifier.VerifyString(mana_cost()) &&
+           VerifyOffset(verifier, VT_NUMBER) &&
+           verifier.VerifyTable(number()) &&
+           VerifyOffset(verifier, VT_CHOICE_CATALOG_IDS) &&
+           verifier.VerifyVector(choice_catalog_ids()) &&
+           VerifyOffset(verifier, VT_ORDERED_IDS) &&
+           verifier.VerifyVector(ordered_ids()) &&
            verifier.EndTable();
   }
   ActionT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -929,6 +994,15 @@ struct ActionBuilder {
   void add_mana_cost(::flatbuffers::Offset<::flatbuffers::String> mana_cost) {
     fbb_.AddOffset(Action::VT_MANA_COST, mana_cost);
   }
+  void add_number(::flatbuffers::Offset<Haste::Protocol::NumberRange> number) {
+    fbb_.AddOffset(Action::VT_NUMBER, number);
+  }
+  void add_choice_catalog_ids(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> choice_catalog_ids) {
+    fbb_.AddOffset(Action::VT_CHOICE_CATALOG_IDS, choice_catalog_ids);
+  }
+  void add_ordered_ids(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> ordered_ids) {
+    fbb_.AddOffset(Action::VT_ORDERED_IDS, ordered_ids);
+  }
   explicit ActionBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -954,8 +1028,14 @@ inline ::flatbuffers::Offset<Action> CreateAction(
     ::flatbuffers::Offset<::flatbuffers::String> confirm_text = 0,
     bool must_use_mtgo = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DamageShare>>> damage = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> mana_cost = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> mana_cost = 0,
+    ::flatbuffers::Offset<Haste::Protocol::NumberRange> number = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> choice_catalog_ids = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> ordered_ids = 0) {
   ActionBuilder builder_(_fbb);
+  builder_.add_ordered_ids(ordered_ids);
+  builder_.add_choice_catalog_ids(choice_catalog_ids);
+  builder_.add_number(number);
   builder_.add_mana_cost(mana_cost);
   builder_.add_damage(damage);
   builder_.add_confirm_text(confirm_text);
@@ -986,7 +1066,10 @@ inline ::flatbuffers::Offset<Action> CreateActionDirect(
     const char *confirm_text = nullptr,
     bool must_use_mtgo = false,
     const std::vector<::flatbuffers::Offset<Haste::Protocol::DamageShare>> *damage = nullptr,
-    const char *mana_cost = nullptr) {
+    const char *mana_cost = nullptr,
+    ::flatbuffers::Offset<Haste::Protocol::NumberRange> number = 0,
+    const std::vector<int32_t> *choice_catalog_ids = nullptr,
+    const std::vector<int32_t> *ordered_ids = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto target_sets__ = target_sets ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::TargetSet>>(*target_sets) : 0;
   auto modes__ = modes ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Mode>>(*modes) : 0;
@@ -994,6 +1077,8 @@ inline ::flatbuffers::Offset<Action> CreateActionDirect(
   auto confirm_text__ = confirm_text ? _fbb.CreateString(confirm_text) : 0;
   auto damage__ = damage ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::DamageShare>>(*damage) : 0;
   auto mana_cost__ = mana_cost ? _fbb.CreateString(mana_cost) : 0;
+  auto choice_catalog_ids__ = choice_catalog_ids ? _fbb.CreateVector<int32_t>(*choice_catalog_ids) : 0;
+  auto ordered_ids__ = ordered_ids ? _fbb.CreateVector<int32_t>(*ordered_ids) : 0;
   return Haste::Protocol::CreateAction(
       _fbb,
       id,
@@ -1008,10 +1093,87 @@ inline ::flatbuffers::Offset<Action> CreateActionDirect(
       confirm_text__,
       must_use_mtgo,
       damage__,
-      mana_cost__);
+      mana_cost__,
+      number,
+      choice_catalog_ids__,
+      ordered_ids__);
 }
 
 ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuilder &_fbb, const ActionT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct NumberRangeT : public ::flatbuffers::NativeTable {
+  typedef NumberRange TableType;
+  int32_t minimum = 0;
+  int32_t maximum = 0;
+  int32_t initial = 0;
+};
+
+struct NumberRange FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef NumberRangeT NativeTableType;
+  typedef NumberRangeBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_MINIMUM = 4,
+    VT_MAXIMUM = 6,
+    VT_INITIAL = 8
+  };
+  int32_t minimum() const {
+    return GetField<int32_t>(VT_MINIMUM, 0);
+  }
+  int32_t maximum() const {
+    return GetField<int32_t>(VT_MAXIMUM, 0);
+  }
+  int32_t initial() const {
+    return GetField<int32_t>(VT_INITIAL, 0);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int32_t>(verifier, VT_MINIMUM, 4) &&
+           VerifyField<int32_t>(verifier, VT_MAXIMUM, 4) &&
+           VerifyField<int32_t>(verifier, VT_INITIAL, 4) &&
+           verifier.EndTable();
+  }
+  NumberRangeT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(NumberRangeT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<NumberRange> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NumberRangeT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct NumberRangeBuilder {
+  typedef NumberRange Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_minimum(int32_t minimum) {
+    fbb_.AddElement<int32_t>(NumberRange::VT_MINIMUM, minimum, 0);
+  }
+  void add_maximum(int32_t maximum) {
+    fbb_.AddElement<int32_t>(NumberRange::VT_MAXIMUM, maximum, 0);
+  }
+  void add_initial(int32_t initial) {
+    fbb_.AddElement<int32_t>(NumberRange::VT_INITIAL, initial, 0);
+  }
+  explicit NumberRangeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<NumberRange> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<NumberRange>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<NumberRange> CreateNumberRange(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int32_t minimum = 0,
+    int32_t maximum = 0,
+    int32_t initial = 0) {
+  NumberRangeBuilder builder_(_fbb);
+  builder_.add_initial(initial);
+  builder_.add_maximum(maximum);
+  builder_.add_minimum(minimum);
+  return builder_.Finish();
+}
+
+::flatbuffers::Offset<NumberRange> CreateNumberRange(::flatbuffers::FlatBufferBuilder &_fbb, const NumberRangeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct DamageShareT : public ::flatbuffers::NativeTable {
   typedef DamageShare TableType;
@@ -1102,6 +1264,8 @@ struct ModeT : public ::flatbuffers::NativeTable {
   typedef Mode TableType;
   uint8_t index = 0;
   std::string text{};
+  int32_t maximum = 1;
+  int32_t weight = 1;
 };
 
 struct Mode FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1109,7 +1273,9 @@ struct Mode FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ModeBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_INDEX = 4,
-    VT_TEXT = 6
+    VT_TEXT = 6,
+    VT_MAXIMUM = 8,
+    VT_WEIGHT = 10
   };
   uint8_t index() const {
     return GetField<uint8_t>(VT_INDEX, 0);
@@ -1117,11 +1283,19 @@ struct Mode FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *text() const {
     return GetPointer<const ::flatbuffers::String *>(VT_TEXT);
   }
+  int32_t maximum() const {
+    return GetField<int32_t>(VT_MAXIMUM, 1);
+  }
+  int32_t weight() const {
+    return GetField<int32_t>(VT_WEIGHT, 1);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_INDEX, 1) &&
            VerifyOffset(verifier, VT_TEXT) &&
            verifier.VerifyString(text()) &&
+           VerifyField<int32_t>(verifier, VT_MAXIMUM, 4) &&
+           VerifyField<int32_t>(verifier, VT_WEIGHT, 4) &&
            verifier.EndTable();
   }
   ModeT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1139,6 +1313,12 @@ struct ModeBuilder {
   void add_text(::flatbuffers::Offset<::flatbuffers::String> text) {
     fbb_.AddOffset(Mode::VT_TEXT, text);
   }
+  void add_maximum(int32_t maximum) {
+    fbb_.AddElement<int32_t>(Mode::VT_MAXIMUM, maximum, 1);
+  }
+  void add_weight(int32_t weight) {
+    fbb_.AddElement<int32_t>(Mode::VT_WEIGHT, weight, 1);
+  }
   explicit ModeBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1153,8 +1333,12 @@ struct ModeBuilder {
 inline ::flatbuffers::Offset<Mode> CreateMode(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint8_t index = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> text = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> text = 0,
+    int32_t maximum = 1,
+    int32_t weight = 1) {
   ModeBuilder builder_(_fbb);
+  builder_.add_weight(weight);
+  builder_.add_maximum(maximum);
   builder_.add_text(text);
   builder_.add_index(index);
   return builder_.Finish();
@@ -1163,12 +1347,16 @@ inline ::flatbuffers::Offset<Mode> CreateMode(
 inline ::flatbuffers::Offset<Mode> CreateModeDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     uint8_t index = 0,
-    const char *text = nullptr) {
+    const char *text = nullptr,
+    int32_t maximum = 1,
+    int32_t weight = 1) {
   auto text__ = text ? _fbb.CreateString(text) : 0;
   return Haste::Protocol::CreateMode(
       _fbb,
       index,
-      text__);
+      text__,
+      maximum,
+      weight);
 }
 
 ::flatbuffers::Offset<Mode> CreateMode(::flatbuffers::FlatBufferBuilder &_fbb, const ModeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -1183,6 +1371,8 @@ struct TargetSetT : public ::flatbuffers::NativeTable {
   bool is_distributed = false;
   int32_t total_to_assign = 0;
   bool must_assign_all = false;
+  bool confirms_own = false;
+  std::vector<std::string> comments{};
 };
 
 struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1196,7 +1386,9 @@ struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_MODE = 12,
     VT_IS_DISTRIBUTED = 14,
     VT_TOTAL_TO_ASSIGN = 16,
-    VT_MUST_ASSIGN_ALL = 18
+    VT_MUST_ASSIGN_ALL = 18,
+    VT_CONFIRMS_OWN = 20,
+    VT_COMMENTS = 22
   };
   const ::flatbuffers::String *text() const {
     return GetPointer<const ::flatbuffers::String *>(VT_TEXT);
@@ -1222,6 +1414,12 @@ struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   bool must_assign_all() const {
     return GetField<uint8_t>(VT_MUST_ASSIGN_ALL, 0) != 0;
   }
+  bool confirms_own() const {
+    return GetField<uint8_t>(VT_CONFIRMS_OWN, 0) != 0;
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *comments() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_COMMENTS);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyOffset(verifier, VT_TEXT) &&
@@ -1234,6 +1432,10 @@ struct TargetSet FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_IS_DISTRIBUTED, 1) &&
            VerifyField<int32_t>(verifier, VT_TOTAL_TO_ASSIGN, 4) &&
            VerifyField<uint8_t>(verifier, VT_MUST_ASSIGN_ALL, 1) &&
+           VerifyField<uint8_t>(verifier, VT_CONFIRMS_OWN, 1) &&
+           VerifyOffset(verifier, VT_COMMENTS) &&
+           verifier.VerifyVector(comments()) &&
+           verifier.VerifyVectorOfStrings(comments()) &&
            verifier.EndTable();
   }
   TargetSetT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1269,6 +1471,12 @@ struct TargetSetBuilder {
   void add_must_assign_all(bool must_assign_all) {
     fbb_.AddElement<uint8_t>(TargetSet::VT_MUST_ASSIGN_ALL, static_cast<uint8_t>(must_assign_all), 0);
   }
+  void add_confirms_own(bool confirms_own) {
+    fbb_.AddElement<uint8_t>(TargetSet::VT_CONFIRMS_OWN, static_cast<uint8_t>(confirms_own), 0);
+  }
+  void add_comments(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> comments) {
+    fbb_.AddOffset(TargetSet::VT_COMMENTS, comments);
+  }
   explicit TargetSetBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1289,13 +1497,17 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSet(
     int8_t mode = -1,
     bool is_distributed = false,
     int32_t total_to_assign = 0,
-    bool must_assign_all = false) {
+    bool must_assign_all = false,
+    bool confirms_own = false,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> comments = 0) {
   TargetSetBuilder builder_(_fbb);
+  builder_.add_comments(comments);
   builder_.add_total_to_assign(total_to_assign);
   builder_.add_legal_target_ids(legal_target_ids);
   builder_.add_maximum(maximum);
   builder_.add_minimum(minimum);
   builder_.add_text(text);
+  builder_.add_confirms_own(confirms_own);
   builder_.add_must_assign_all(must_assign_all);
   builder_.add_is_distributed(is_distributed);
   builder_.add_mode(mode);
@@ -1311,9 +1523,12 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSetDirect(
     int8_t mode = -1,
     bool is_distributed = false,
     int32_t total_to_assign = 0,
-    bool must_assign_all = false) {
+    bool must_assign_all = false,
+    bool confirms_own = false,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *comments = nullptr) {
   auto text__ = text ? _fbb.CreateString(text) : 0;
   auto legal_target_ids__ = legal_target_ids ? _fbb.CreateVector<int32_t>(*legal_target_ids) : 0;
+  auto comments__ = comments ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*comments) : 0;
   return Haste::Protocol::CreateTargetSet(
       _fbb,
       text__,
@@ -1323,7 +1538,9 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSetDirect(
       mode,
       is_distributed,
       total_to_assign,
-      must_assign_all);
+      must_assign_all,
+      confirms_own,
+      comments__);
 }
 
 ::flatbuffers::Offset<TargetSet> CreateTargetSet(::flatbuffers::FlatBufferBuilder &_fbb, const TargetSetT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -1914,6 +2131,7 @@ struct PlayerT : public ::flatbuffers::NativeTable {
   int32_t clock_seconds = 0;
   std::vector<std::unique_ptr<Haste::Protocol::ManaT>> mana{};
   int32_t avatar_id = 0;
+  int32_t dungeons_completed = 0;
   PlayerT() = default;
   PlayerT(const PlayerT &o);
   PlayerT(PlayerT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1936,7 +2154,8 @@ struct Player FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ENERGY = 22,
     VT_CLOCK_SECONDS = 24,
     VT_MANA = 26,
-    VT_AVATAR_ID = 28
+    VT_AVATAR_ID = 28,
+    VT_DUNGEONS_COMPLETED = 30
   };
   uint8_t seat() const {
     return GetField<uint8_t>(VT_SEAT, 0);
@@ -1983,6 +2202,9 @@ struct Player FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int32_t avatar_id() const {
     return GetField<int32_t>(VT_AVATAR_ID, 0);
   }
+  int32_t dungeons_completed() const {
+    return GetField<int32_t>(VT_DUNGEONS_COMPLETED, 0);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_SEAT, 1) &&
@@ -2001,6 +2223,7 @@ struct Player FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyVector(mana()) &&
            verifier.VerifyVectorOfTables(mana()) &&
            VerifyField<int32_t>(verifier, VT_AVATAR_ID, 4) &&
+           VerifyField<int32_t>(verifier, VT_DUNGEONS_COMPLETED, 4) &&
            verifier.EndTable();
   }
   PlayerT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2051,6 +2274,9 @@ struct PlayerBuilder {
   void add_avatar_id(int32_t avatar_id) {
     fbb_.AddElement<int32_t>(Player::VT_AVATAR_ID, avatar_id, 0);
   }
+  void add_dungeons_completed(int32_t dungeons_completed) {
+    fbb_.AddElement<int32_t>(Player::VT_DUNGEONS_COMPLETED, dungeons_completed, 0);
+  }
   explicit PlayerBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2076,8 +2302,10 @@ inline ::flatbuffers::Offset<Player> CreatePlayer(
     int32_t energy = 0,
     int32_t clock_seconds = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Mana>>> mana = 0,
-    int32_t avatar_id = 0) {
+    int32_t avatar_id = 0,
+    int32_t dungeons_completed = 0) {
   PlayerBuilder builder_(_fbb);
+  builder_.add_dungeons_completed(dungeons_completed);
   builder_.add_avatar_id(avatar_id);
   builder_.add_mana(mana);
   builder_.add_clock_seconds(clock_seconds);
@@ -2108,7 +2336,8 @@ inline ::flatbuffers::Offset<Player> CreatePlayerDirect(
     int32_t energy = 0,
     int32_t clock_seconds = 0,
     const std::vector<::flatbuffers::Offset<Haste::Protocol::Mana>> *mana = nullptr,
-    int32_t avatar_id = 0) {
+    int32_t avatar_id = 0,
+    int32_t dungeons_completed = 0) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto mana__ = mana ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Mana>>(*mana) : 0;
   return Haste::Protocol::CreatePlayer(
@@ -2125,7 +2354,8 @@ inline ::flatbuffers::Offset<Player> CreatePlayerDirect(
       energy,
       clock_seconds,
       mana__,
-      avatar_id);
+      avatar_id,
+      dungeons_completed);
 }
 
 ::flatbuffers::Offset<Player> CreatePlayer(::flatbuffers::FlatBufferBuilder &_fbb, const PlayerT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2306,6 +2536,8 @@ struct CardT : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<Haste::Protocol::CounterT>> counters{};
   std::vector<std::unique_ptr<Haste::Protocol::AssociationT>> associations{};
   std::vector<std::unique_ptr<Haste::Protocol::ActionT>> actions{};
+  std::string dungeon_room{};
+  std::vector<std::string> subtypes{};
   CardT() = default;
   CardT(const CardT &o);
   CardT(CardT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2339,7 +2571,9 @@ struct Card FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ATTACHED_TO_ID = 44,
     VT_COUNTERS = 46,
     VT_ASSOCIATIONS = 48,
-    VT_ACTIONS = 50
+    VT_ACTIONS = 50,
+    VT_DUNGEON_ROOM = 52,
+    VT_SUBTYPES = 54
   };
   int32_t id() const {
     return GetField<int32_t>(VT_ID, 0);
@@ -2419,6 +2653,12 @@ struct Card FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Action>> *actions() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Action>> *>(VT_ACTIONS);
   }
+  const ::flatbuffers::String *dungeon_room() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_DUNGEON_ROOM);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *subtypes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_SUBTYPES);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<int32_t>(verifier, VT_ID, 4) &&
@@ -2453,6 +2693,11 @@ struct Card FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_ACTIONS) &&
            verifier.VerifyVector(actions()) &&
            verifier.VerifyVectorOfTables(actions()) &&
+           VerifyOffset(verifier, VT_DUNGEON_ROOM) &&
+           verifier.VerifyString(dungeon_room()) &&
+           VerifyOffset(verifier, VT_SUBTYPES) &&
+           verifier.VerifyVector(subtypes()) &&
+           verifier.VerifyVectorOfStrings(subtypes()) &&
            verifier.EndTable();
   }
   CardT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2536,6 +2781,12 @@ struct CardBuilder {
   void add_actions(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Action>>> actions) {
     fbb_.AddOffset(Card::VT_ACTIONS, actions);
   }
+  void add_dungeon_room(::flatbuffers::Offset<::flatbuffers::String> dungeon_room) {
+    fbb_.AddOffset(Card::VT_DUNGEON_ROOM, dungeon_room);
+  }
+  void add_subtypes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> subtypes) {
+    fbb_.AddOffset(Card::VT_SUBTYPES, subtypes);
+  }
   explicit CardBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2572,8 +2823,12 @@ inline ::flatbuffers::Offset<Card> CreateCard(
     int32_t attached_to_id = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Counter>>> counters = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Association>>> associations = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Action>>> actions = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Action>>> actions = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> dungeon_room = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> subtypes = 0) {
   CardBuilder builder_(_fbb);
+  builder_.add_subtypes(subtypes);
+  builder_.add_dungeon_room(dungeon_room);
   builder_.add_actions(actions);
   builder_.add_associations(associations);
   builder_.add_counters(counters);
@@ -2626,12 +2881,16 @@ inline ::flatbuffers::Offset<Card> CreateCardDirect(
     int32_t attached_to_id = 0,
     const std::vector<::flatbuffers::Offset<Haste::Protocol::Counter>> *counters = nullptr,
     const std::vector<::flatbuffers::Offset<Haste::Protocol::Association>> *associations = nullptr,
-    const std::vector<::flatbuffers::Offset<Haste::Protocol::Action>> *actions = nullptr) {
+    const std::vector<::flatbuffers::Offset<Haste::Protocol::Action>> *actions = nullptr,
+    const char *dungeon_room = nullptr,
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *subtypes = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto types__ = types ? _fbb.CreateString(types) : 0;
   auto counters__ = counters ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Counter>>(*counters) : 0;
   auto associations__ = associations ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Association>>(*associations) : 0;
   auto actions__ = actions ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Action>>(*actions) : 0;
+  auto dungeon_room__ = dungeon_room ? _fbb.CreateString(dungeon_room) : 0;
+  auto subtypes__ = subtypes ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*subtypes) : 0;
   return Haste::Protocol::CreateCard(
       _fbb,
       id,
@@ -2657,7 +2916,9 @@ inline ::flatbuffers::Offset<Card> CreateCardDirect(
       attached_to_id,
       counters__,
       associations__,
-      actions__);
+      actions__,
+      dungeon_room__,
+      subtypes__);
 }
 
 ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &_fbb, const CardT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2935,6 +3196,7 @@ struct CommandT : public ::flatbuffers::NativeTable {
   bool is_mine = false;
   bool is_yield = false;
   std::string text{};
+  std::vector<int32_t> main_deck_ids{};
   CommandT() = default;
   CommandT(const CommandT &o);
   CommandT(CommandT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2958,7 +3220,8 @@ struct Command FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_PHASE = 24,
     VT_IS_MINE = 26,
     VT_IS_YIELD = 28,
-    VT_TEXT = 30
+    VT_TEXT = 30,
+    VT_MAIN_DECK_IDS = 32
   };
   uint64_t sequence() const {
     return GetField<uint64_t>(VT_SEQUENCE, 0);
@@ -3002,6 +3265,9 @@ struct Command FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *text() const {
     return GetPointer<const ::flatbuffers::String *>(VT_TEXT);
   }
+  const ::flatbuffers::Vector<int32_t> *main_deck_ids() const {
+    return GetPointer<const ::flatbuffers::Vector<int32_t> *>(VT_MAIN_DECK_IDS);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint64_t>(verifier, VT_SEQUENCE, 8) &&
@@ -3022,6 +3288,8 @@ struct Command FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint8_t>(verifier, VT_IS_YIELD, 1) &&
            VerifyOffset(verifier, VT_TEXT) &&
            verifier.VerifyString(text()) &&
+           VerifyOffset(verifier, VT_MAIN_DECK_IDS) &&
+           verifier.VerifyVector(main_deck_ids()) &&
            verifier.EndTable();
   }
   CommandT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -3075,6 +3343,9 @@ struct CommandBuilder {
   void add_text(::flatbuffers::Offset<::flatbuffers::String> text) {
     fbb_.AddOffset(Command::VT_TEXT, text);
   }
+  void add_main_deck_ids(::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> main_deck_ids) {
+    fbb_.AddOffset(Command::VT_MAIN_DECK_IDS, main_deck_ids);
+  }
   explicit CommandBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3101,9 +3372,11 @@ inline ::flatbuffers::Offset<Command> CreateCommand(
     Haste::Protocol::Phase phase = Haste::Protocol::Phase::Unknown,
     bool is_mine = false,
     bool is_yield = false,
-    ::flatbuffers::Offset<::flatbuffers::String> text = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> text = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<int32_t>> main_deck_ids = 0) {
   CommandBuilder builder_(_fbb);
   builder_.add_sequence(sequence);
+  builder_.add_main_deck_ids(main_deck_ids);
   builder_.add_text(text);
   builder_.add_targets(targets);
   builder_.add_modes(modes);
@@ -3135,10 +3408,12 @@ inline ::flatbuffers::Offset<Command> CreateCommandDirect(
     Haste::Protocol::Phase phase = Haste::Protocol::Phase::Unknown,
     bool is_mine = false,
     bool is_yield = false,
-    const char *text = nullptr) {
+    const char *text = nullptr,
+    const std::vector<int32_t> *main_deck_ids = nullptr) {
   auto modes__ = modes ? _fbb.CreateVector<uint8_t>(*modes) : 0;
   auto targets__ = targets ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::TargetChoice>>(*targets) : 0;
   auto text__ = text ? _fbb.CreateString(text) : 0;
+  auto main_deck_ids__ = main_deck_ids ? _fbb.CreateVector<int32_t>(*main_deck_ids) : 0;
   return Haste::Protocol::CreateCommand(
       _fbb,
       sequence,
@@ -3154,7 +3429,8 @@ inline ::flatbuffers::Offset<Command> CreateCommandDirect(
       phase,
       is_mine,
       is_yield,
-      text__);
+      text__,
+      main_deck_ids__);
 }
 
 ::flatbuffers::Offset<Command> CreateCommand(::flatbuffers::FlatBufferBuilder &_fbb, const CommandT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -3296,6 +3572,226 @@ inline ::flatbuffers::Offset<CommandRefused> CreateCommandRefusedDirect(
 
 ::flatbuffers::Offset<CommandRefused> CreateCommandRefused(::flatbuffers::FlatBufferBuilder &_fbb, const CommandRefusedT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
+struct DeckCardT : public ::flatbuffers::NativeTable {
+  typedef DeckCard TableType;
+  int32_t catalog_id = 0;
+  std::string name{};
+  int32_t main_count = 0;
+  int32_t sideboard_count = 0;
+};
+
+struct DeckCard FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef DeckCardT NativeTableType;
+  typedef DeckCardBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CATALOG_ID = 4,
+    VT_NAME = 6,
+    VT_MAIN_COUNT = 8,
+    VT_SIDEBOARD_COUNT = 10
+  };
+  int32_t catalog_id() const {
+    return GetField<int32_t>(VT_CATALOG_ID, 0);
+  }
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  int32_t main_count() const {
+    return GetField<int32_t>(VT_MAIN_COUNT, 0);
+  }
+  int32_t sideboard_count() const {
+    return GetField<int32_t>(VT_SIDEBOARD_COUNT, 0);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<int32_t>(verifier, VT_CATALOG_ID, 4) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<int32_t>(verifier, VT_MAIN_COUNT, 4) &&
+           VerifyField<int32_t>(verifier, VT_SIDEBOARD_COUNT, 4) &&
+           verifier.EndTable();
+  }
+  DeckCardT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(DeckCardT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<DeckCard> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const DeckCardT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct DeckCardBuilder {
+  typedef DeckCard Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_catalog_id(int32_t catalog_id) {
+    fbb_.AddElement<int32_t>(DeckCard::VT_CATALOG_ID, catalog_id, 0);
+  }
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(DeckCard::VT_NAME, name);
+  }
+  void add_main_count(int32_t main_count) {
+    fbb_.AddElement<int32_t>(DeckCard::VT_MAIN_COUNT, main_count, 0);
+  }
+  void add_sideboard_count(int32_t sideboard_count) {
+    fbb_.AddElement<int32_t>(DeckCard::VT_SIDEBOARD_COUNT, sideboard_count, 0);
+  }
+  explicit DeckCardBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<DeckCard> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<DeckCard>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<DeckCard> CreateDeckCard(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int32_t catalog_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    int32_t main_count = 0,
+    int32_t sideboard_count = 0) {
+  DeckCardBuilder builder_(_fbb);
+  builder_.add_sideboard_count(sideboard_count);
+  builder_.add_main_count(main_count);
+  builder_.add_name(name);
+  builder_.add_catalog_id(catalog_id);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<DeckCard> CreateDeckCardDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    int32_t catalog_id = 0,
+    const char *name = nullptr,
+    int32_t main_count = 0,
+    int32_t sideboard_count = 0) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return Haste::Protocol::CreateDeckCard(
+      _fbb,
+      catalog_id,
+      name__,
+      main_count,
+      sideboard_count);
+}
+
+::flatbuffers::Offset<DeckCard> CreateDeckCard(::flatbuffers::FlatBufferBuilder &_fbb, const DeckCardT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
+struct SideboardingT : public ::flatbuffers::NativeTable {
+  typedef Sideboarding TableType;
+  std::vector<std::unique_ptr<Haste::Protocol::DeckCardT>> cards{};
+  int32_t minimum_main = 0;
+  int32_t maximum_sideboard = 0;
+  int32_t seconds_left = 0;
+  bool is_submitted = false;
+  SideboardingT() = default;
+  SideboardingT(const SideboardingT &o);
+  SideboardingT(SideboardingT&&) FLATBUFFERS_NOEXCEPT = default;
+  SideboardingT &operator=(SideboardingT o) FLATBUFFERS_NOEXCEPT;
+};
+
+struct Sideboarding FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef SideboardingT NativeTableType;
+  typedef SideboardingBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_CARDS = 4,
+    VT_MINIMUM_MAIN = 6,
+    VT_MAXIMUM_SIDEBOARD = 8,
+    VT_SECONDS_LEFT = 10,
+    VT_IS_SUBMITTED = 12
+  };
+  const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DeckCard>> *cards() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DeckCard>> *>(VT_CARDS);
+  }
+  int32_t minimum_main() const {
+    return GetField<int32_t>(VT_MINIMUM_MAIN, 0);
+  }
+  int32_t maximum_sideboard() const {
+    return GetField<int32_t>(VT_MAXIMUM_SIDEBOARD, 0);
+  }
+  int32_t seconds_left() const {
+    return GetField<int32_t>(VT_SECONDS_LEFT, 0);
+  }
+  bool is_submitted() const {
+    return GetField<uint8_t>(VT_IS_SUBMITTED, 0) != 0;
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_CARDS) &&
+           verifier.VerifyVector(cards()) &&
+           verifier.VerifyVectorOfTables(cards()) &&
+           VerifyField<int32_t>(verifier, VT_MINIMUM_MAIN, 4) &&
+           VerifyField<int32_t>(verifier, VT_MAXIMUM_SIDEBOARD, 4) &&
+           VerifyField<int32_t>(verifier, VT_SECONDS_LEFT, 4) &&
+           VerifyField<uint8_t>(verifier, VT_IS_SUBMITTED, 1) &&
+           verifier.EndTable();
+  }
+  SideboardingT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(SideboardingT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<Sideboarding> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SideboardingT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+};
+
+struct SideboardingBuilder {
+  typedef Sideboarding Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_cards(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DeckCard>>> cards) {
+    fbb_.AddOffset(Sideboarding::VT_CARDS, cards);
+  }
+  void add_minimum_main(int32_t minimum_main) {
+    fbb_.AddElement<int32_t>(Sideboarding::VT_MINIMUM_MAIN, minimum_main, 0);
+  }
+  void add_maximum_sideboard(int32_t maximum_sideboard) {
+    fbb_.AddElement<int32_t>(Sideboarding::VT_MAXIMUM_SIDEBOARD, maximum_sideboard, 0);
+  }
+  void add_seconds_left(int32_t seconds_left) {
+    fbb_.AddElement<int32_t>(Sideboarding::VT_SECONDS_LEFT, seconds_left, 0);
+  }
+  void add_is_submitted(bool is_submitted) {
+    fbb_.AddElement<uint8_t>(Sideboarding::VT_IS_SUBMITTED, static_cast<uint8_t>(is_submitted), 0);
+  }
+  explicit SideboardingBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Sideboarding> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Sideboarding>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Sideboarding> CreateSideboarding(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::DeckCard>>> cards = 0,
+    int32_t minimum_main = 0,
+    int32_t maximum_sideboard = 0,
+    int32_t seconds_left = 0,
+    bool is_submitted = false) {
+  SideboardingBuilder builder_(_fbb);
+  builder_.add_seconds_left(seconds_left);
+  builder_.add_maximum_sideboard(maximum_sideboard);
+  builder_.add_minimum_main(minimum_main);
+  builder_.add_cards(cards);
+  builder_.add_is_submitted(is_submitted);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<Sideboarding> CreateSideboardingDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<Haste::Protocol::DeckCard>> *cards = nullptr,
+    int32_t minimum_main = 0,
+    int32_t maximum_sideboard = 0,
+    int32_t seconds_left = 0,
+    bool is_submitted = false) {
+  auto cards__ = cards ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::DeckCard>>(*cards) : 0;
+  return Haste::Protocol::CreateSideboarding(
+      _fbb,
+      cards__,
+      minimum_main,
+      maximum_sideboard,
+      seconds_left,
+      is_submitted);
+}
+
+::flatbuffers::Offset<Sideboarding> CreateSideboarding(::flatbuffers::FlatBufferBuilder &_fbb, const SideboardingT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+
 struct EnvelopeT : public ::flatbuffers::NativeTable {
   typedef Envelope TableType;
   Haste::Protocol::MessageUnion message{};
@@ -3327,6 +3823,9 @@ struct Envelope FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const Haste::Protocol::CommandRefused *message_as_CommandRefused() const {
     return message_type() == Haste::Protocol::Message::CommandRefused ? static_cast<const Haste::Protocol::CommandRefused *>(message()) : nullptr;
   }
+  const Haste::Protocol::Sideboarding *message_as_Sideboarding() const {
+    return message_type() == Haste::Protocol::Message::Sideboarding ? static_cast<const Haste::Protocol::Sideboarding *>(message()) : nullptr;
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_MESSAGE_TYPE, 1) &&
@@ -3353,6 +3852,10 @@ template<> inline const Haste::Protocol::Command *Envelope::message_as<Haste::Pr
 
 template<> inline const Haste::Protocol::CommandRefused *Envelope::message_as<Haste::Protocol::CommandRefused>() const {
   return message_as_CommandRefused();
+}
+
+template<> inline const Haste::Protocol::Sideboarding *Envelope::message_as<Haste::Protocol::Sideboarding>() const {
+  return message_as_Sideboarding();
 }
 
 struct EnvelopeBuilder {
@@ -3445,7 +3948,10 @@ inline bool operator==(const ActionT &lhs, const ActionT &rhs) {
       (lhs.confirm_text == rhs.confirm_text) &&
       (lhs.must_use_mtgo == rhs.must_use_mtgo) &&
       (lhs.damage.size() == rhs.damage.size() && std::equal(lhs.damage.cbegin(), lhs.damage.cend(), rhs.damage.cbegin(), [](std::unique_ptr<Haste::Protocol::DamageShareT> const &a, std::unique_ptr<Haste::Protocol::DamageShareT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
-      (lhs.mana_cost == rhs.mana_cost);
+      (lhs.mana_cost == rhs.mana_cost) &&
+      ((lhs.number == rhs.number) || (lhs.number && rhs.number && *lhs.number == *rhs.number)) &&
+      (lhs.choice_catalog_ids == rhs.choice_catalog_ids) &&
+      (lhs.ordered_ids == rhs.ordered_ids);
 }
 
 inline bool operator!=(const ActionT &lhs, const ActionT &rhs) {
@@ -3463,7 +3969,10 @@ inline ActionT::ActionT(const ActionT &o)
         choices(o.choices),
         confirm_text(o.confirm_text),
         must_use_mtgo(o.must_use_mtgo),
-        mana_cost(o.mana_cost) {
+        mana_cost(o.mana_cost),
+        number((o.number) ? new Haste::Protocol::NumberRangeT(*o.number) : nullptr),
+        choice_catalog_ids(o.choice_catalog_ids),
+        ordered_ids(o.ordered_ids) {
   target_sets.reserve(o.target_sets.size());
   for (const auto &target_sets_ : o.target_sets) { target_sets.emplace_back((target_sets_) ? new Haste::Protocol::TargetSetT(*target_sets_) : nullptr); }
   modes.reserve(o.modes.size());
@@ -3486,6 +3995,9 @@ inline ActionT &ActionT::operator=(ActionT o) FLATBUFFERS_NOEXCEPT {
   std::swap(must_use_mtgo, o.must_use_mtgo);
   std::swap(damage, o.damage);
   std::swap(mana_cost, o.mana_cost);
+  std::swap(number, o.number);
+  std::swap(choice_catalog_ids, o.choice_catalog_ids);
+  std::swap(ordered_ids, o.ordered_ids);
   return *this;
 }
 
@@ -3511,6 +4023,9 @@ inline void Action::UnPackTo(ActionT *_o, const ::flatbuffers::resolver_function
   { auto _e = must_use_mtgo(); _o->must_use_mtgo = _e; }
   { auto _e = damage(); if (_e) { _o->damage.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->damage[_i]) { _e->Get(_i)->UnPackTo(_o->damage[_i].get(), _resolver); } else { _o->damage[_i] = std::unique_ptr<Haste::Protocol::DamageShareT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->damage.resize(0); } }
   { auto _e = mana_cost(); if (_e) _o->mana_cost = _e->str(); }
+  { auto _e = number(); if (_e) { if(_o->number) { _e->UnPackTo(_o->number.get(), _resolver); } else { _o->number = std::unique_ptr<Haste::Protocol::NumberRangeT>(_e->UnPack(_resolver)); } } else if (_o->number) { _o->number.reset(); } }
+  { auto _e = choice_catalog_ids(); if (_e) { _o->choice_catalog_ids.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->choice_catalog_ids[_i] = _e->Get(_i); } } else { _o->choice_catalog_ids.resize(0); } }
+  { auto _e = ordered_ids(); if (_e) { _o->ordered_ids.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->ordered_ids[_i] = _e->Get(_i); } } else { _o->ordered_ids.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<Action> Action::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ActionT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3534,6 +4049,9 @@ inline ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuild
   auto _must_use_mtgo = _o->must_use_mtgo;
   auto _damage = _o->damage.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::DamageShare>> (_o->damage.size(), [](size_t i, _VectorArgs *__va) { return CreateDamageShare(*__va->__fbb, __va->__o->damage[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _mana_cost = _o->mana_cost.empty() ? 0 : _fbb.CreateString(_o->mana_cost);
+  auto _number = _o->number ? CreateNumberRange(_fbb, _o->number.get(), _rehasher) : 0;
+  auto _choice_catalog_ids = _o->choice_catalog_ids.size() ? _fbb.CreateVector(_o->choice_catalog_ids) : 0;
+  auto _ordered_ids = _o->ordered_ids.size() ? _fbb.CreateVector(_o->ordered_ids) : 0;
   return Haste::Protocol::CreateAction(
       _fbb,
       _id,
@@ -3548,7 +4066,55 @@ inline ::flatbuffers::Offset<Action> CreateAction(::flatbuffers::FlatBufferBuild
       _confirm_text,
       _must_use_mtgo,
       _damage,
-      _mana_cost);
+      _mana_cost,
+      _number,
+      _choice_catalog_ids,
+      _ordered_ids);
+}
+
+
+inline bool operator==(const NumberRangeT &lhs, const NumberRangeT &rhs) {
+  return
+      (lhs.minimum == rhs.minimum) &&
+      (lhs.maximum == rhs.maximum) &&
+      (lhs.initial == rhs.initial);
+}
+
+inline bool operator!=(const NumberRangeT &lhs, const NumberRangeT &rhs) {
+    return !(lhs == rhs);
+}
+
+
+inline NumberRangeT *NumberRange::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<NumberRangeT>(new NumberRangeT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void NumberRange::UnPackTo(NumberRangeT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = minimum(); _o->minimum = _e; }
+  { auto _e = maximum(); _o->maximum = _e; }
+  { auto _e = initial(); _o->initial = _e; }
+}
+
+inline ::flatbuffers::Offset<NumberRange> NumberRange::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NumberRangeT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateNumberRange(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<NumberRange> CreateNumberRange(::flatbuffers::FlatBufferBuilder &_fbb, const NumberRangeT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const NumberRangeT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _minimum = _o->minimum;
+  auto _maximum = _o->maximum;
+  auto _initial = _o->initial;
+  return Haste::Protocol::CreateNumberRange(
+      _fbb,
+      _minimum,
+      _maximum,
+      _initial);
 }
 
 
@@ -3604,7 +4170,9 @@ inline ::flatbuffers::Offset<DamageShare> CreateDamageShare(::flatbuffers::FlatB
 inline bool operator==(const ModeT &lhs, const ModeT &rhs) {
   return
       (lhs.index == rhs.index) &&
-      (lhs.text == rhs.text);
+      (lhs.text == rhs.text) &&
+      (lhs.maximum == rhs.maximum) &&
+      (lhs.weight == rhs.weight);
 }
 
 inline bool operator!=(const ModeT &lhs, const ModeT &rhs) {
@@ -3623,6 +4191,8 @@ inline void Mode::UnPackTo(ModeT *_o, const ::flatbuffers::resolver_function_t *
   (void)_resolver;
   { auto _e = index(); _o->index = _e; }
   { auto _e = text(); if (_e) _o->text = _e->str(); }
+  { auto _e = maximum(); _o->maximum = _e; }
+  { auto _e = weight(); _o->weight = _e; }
 }
 
 inline ::flatbuffers::Offset<Mode> Mode::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ModeT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3635,10 +4205,14 @@ inline ::flatbuffers::Offset<Mode> CreateMode(::flatbuffers::FlatBufferBuilder &
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const ModeT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _index = _o->index;
   auto _text = _o->text.empty() ? 0 : _fbb.CreateString(_o->text);
+  auto _maximum = _o->maximum;
+  auto _weight = _o->weight;
   return Haste::Protocol::CreateMode(
       _fbb,
       _index,
-      _text);
+      _text,
+      _maximum,
+      _weight);
 }
 
 
@@ -3651,7 +4225,9 @@ inline bool operator==(const TargetSetT &lhs, const TargetSetT &rhs) {
       (lhs.mode == rhs.mode) &&
       (lhs.is_distributed == rhs.is_distributed) &&
       (lhs.total_to_assign == rhs.total_to_assign) &&
-      (lhs.must_assign_all == rhs.must_assign_all);
+      (lhs.must_assign_all == rhs.must_assign_all) &&
+      (lhs.confirms_own == rhs.confirms_own) &&
+      (lhs.comments == rhs.comments);
 }
 
 inline bool operator!=(const TargetSetT &lhs, const TargetSetT &rhs) {
@@ -3676,6 +4252,8 @@ inline void TargetSet::UnPackTo(TargetSetT *_o, const ::flatbuffers::resolver_fu
   { auto _e = is_distributed(); _o->is_distributed = _e; }
   { auto _e = total_to_assign(); _o->total_to_assign = _e; }
   { auto _e = must_assign_all(); _o->must_assign_all = _e; }
+  { auto _e = confirms_own(); _o->confirms_own = _e; }
+  { auto _e = comments(); if (_e) { _o->comments.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->comments[_i] = _e->Get(_i)->str(); } } else { _o->comments.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<TargetSet> TargetSet::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const TargetSetT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3694,6 +4272,8 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSet(::flatbuffers::FlatBuffe
   auto _is_distributed = _o->is_distributed;
   auto _total_to_assign = _o->total_to_assign;
   auto _must_assign_all = _o->must_assign_all;
+  auto _confirms_own = _o->confirms_own;
+  auto _comments = _o->comments.size() ? _fbb.CreateVectorOfStrings(_o->comments) : 0;
   return Haste::Protocol::CreateTargetSet(
       _fbb,
       _text,
@@ -3703,7 +4283,9 @@ inline ::flatbuffers::Offset<TargetSet> CreateTargetSet(::flatbuffers::FlatBuffe
       _mode,
       _is_distributed,
       _total_to_assign,
-      _must_assign_all);
+      _must_assign_all,
+      _confirms_own,
+      _comments);
 }
 
 
@@ -4037,7 +4619,8 @@ inline bool operator==(const PlayerT &lhs, const PlayerT &rhs) {
       (lhs.energy == rhs.energy) &&
       (lhs.clock_seconds == rhs.clock_seconds) &&
       (lhs.mana.size() == rhs.mana.size() && std::equal(lhs.mana.cbegin(), lhs.mana.cend(), rhs.mana.cbegin(), [](std::unique_ptr<Haste::Protocol::ManaT> const &a, std::unique_ptr<Haste::Protocol::ManaT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
-      (lhs.avatar_id == rhs.avatar_id);
+      (lhs.avatar_id == rhs.avatar_id) &&
+      (lhs.dungeons_completed == rhs.dungeons_completed);
 }
 
 inline bool operator!=(const PlayerT &lhs, const PlayerT &rhs) {
@@ -4057,7 +4640,8 @@ inline PlayerT::PlayerT(const PlayerT &o)
         poison(o.poison),
         energy(o.energy),
         clock_seconds(o.clock_seconds),
-        avatar_id(o.avatar_id) {
+        avatar_id(o.avatar_id),
+        dungeons_completed(o.dungeons_completed) {
   mana.reserve(o.mana.size());
   for (const auto &mana_ : o.mana) { mana.emplace_back((mana_) ? new Haste::Protocol::ManaT(*mana_) : nullptr); }
 }
@@ -4076,6 +4660,7 @@ inline PlayerT &PlayerT::operator=(PlayerT o) FLATBUFFERS_NOEXCEPT {
   std::swap(clock_seconds, o.clock_seconds);
   std::swap(mana, o.mana);
   std::swap(avatar_id, o.avatar_id);
+  std::swap(dungeons_completed, o.dungeons_completed);
   return *this;
 }
 
@@ -4101,6 +4686,7 @@ inline void Player::UnPackTo(PlayerT *_o, const ::flatbuffers::resolver_function
   { auto _e = clock_seconds(); _o->clock_seconds = _e; }
   { auto _e = mana(); if (_e) { _o->mana.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->mana[_i]) { _e->Get(_i)->UnPackTo(_o->mana[_i].get(), _resolver); } else { _o->mana[_i] = std::unique_ptr<Haste::Protocol::ManaT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->mana.resize(0); } }
   { auto _e = avatar_id(); _o->avatar_id = _e; }
+  { auto _e = dungeons_completed(); _o->dungeons_completed = _e; }
 }
 
 inline ::flatbuffers::Offset<Player> Player::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const PlayerT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4124,6 +4710,7 @@ inline ::flatbuffers::Offset<Player> CreatePlayer(::flatbuffers::FlatBufferBuild
   auto _clock_seconds = _o->clock_seconds;
   auto _mana = _o->mana.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Mana>> (_o->mana.size(), [](size_t i, _VectorArgs *__va) { return CreateMana(*__va->__fbb, __va->__o->mana[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _avatar_id = _o->avatar_id;
+  auto _dungeons_completed = _o->dungeons_completed;
   return Haste::Protocol::CreatePlayer(
       _fbb,
       _seat,
@@ -4138,7 +4725,8 @@ inline ::flatbuffers::Offset<Player> CreatePlayer(::flatbuffers::FlatBufferBuild
       _energy,
       _clock_seconds,
       _mana,
-      _avatar_id);
+      _avatar_id,
+      _dungeons_completed);
 }
 
 
@@ -4249,7 +4837,9 @@ inline bool operator==(const CardT &lhs, const CardT &rhs) {
       (lhs.attached_to_id == rhs.attached_to_id) &&
       (lhs.counters.size() == rhs.counters.size() && std::equal(lhs.counters.cbegin(), lhs.counters.cend(), rhs.counters.cbegin(), [](std::unique_ptr<Haste::Protocol::CounterT> const &a, std::unique_ptr<Haste::Protocol::CounterT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
       (lhs.associations.size() == rhs.associations.size() && std::equal(lhs.associations.cbegin(), lhs.associations.cend(), rhs.associations.cbegin(), [](std::unique_ptr<Haste::Protocol::AssociationT> const &a, std::unique_ptr<Haste::Protocol::AssociationT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
-      (lhs.actions.size() == rhs.actions.size() && std::equal(lhs.actions.cbegin(), lhs.actions.cend(), rhs.actions.cbegin(), [](std::unique_ptr<Haste::Protocol::ActionT> const &a, std::unique_ptr<Haste::Protocol::ActionT> const &b) { return (a == b) || (a && b && *a == *b); }));
+      (lhs.actions.size() == rhs.actions.size() && std::equal(lhs.actions.cbegin(), lhs.actions.cend(), rhs.actions.cbegin(), [](std::unique_ptr<Haste::Protocol::ActionT> const &a, std::unique_ptr<Haste::Protocol::ActionT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.dungeon_room == rhs.dungeon_room) &&
+      (lhs.subtypes == rhs.subtypes);
 }
 
 inline bool operator!=(const CardT &lhs, const CardT &rhs) {
@@ -4278,7 +4868,9 @@ inline CardT::CardT(const CardT &o)
         toughness(o.toughness),
         damage(o.damage),
         loyalty(o.loyalty),
-        attached_to_id(o.attached_to_id) {
+        attached_to_id(o.attached_to_id),
+        dungeon_room(o.dungeon_room),
+        subtypes(o.subtypes) {
   counters.reserve(o.counters.size());
   for (const auto &counters_ : o.counters) { counters.emplace_back((counters_) ? new Haste::Protocol::CounterT(*counters_) : nullptr); }
   associations.reserve(o.associations.size());
@@ -4312,6 +4904,8 @@ inline CardT &CardT::operator=(CardT o) FLATBUFFERS_NOEXCEPT {
   std::swap(counters, o.counters);
   std::swap(associations, o.associations);
   std::swap(actions, o.actions);
+  std::swap(dungeon_room, o.dungeon_room);
+  std::swap(subtypes, o.subtypes);
   return *this;
 }
 
@@ -4348,6 +4942,8 @@ inline void Card::UnPackTo(CardT *_o, const ::flatbuffers::resolver_function_t *
   { auto _e = counters(); if (_e) { _o->counters.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->counters[_i]) { _e->Get(_i)->UnPackTo(_o->counters[_i].get(), _resolver); } else { _o->counters[_i] = std::unique_ptr<Haste::Protocol::CounterT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->counters.resize(0); } }
   { auto _e = associations(); if (_e) { _o->associations.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->associations[_i]) { _e->Get(_i)->UnPackTo(_o->associations[_i].get(), _resolver); } else { _o->associations[_i] = std::unique_ptr<Haste::Protocol::AssociationT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->associations.resize(0); } }
   { auto _e = actions(); if (_e) { _o->actions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->actions[_i]) { _e->Get(_i)->UnPackTo(_o->actions[_i].get(), _resolver); } else { _o->actions[_i] = std::unique_ptr<Haste::Protocol::ActionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->actions.resize(0); } }
+  { auto _e = dungeon_room(); if (_e) _o->dungeon_room = _e->str(); }
+  { auto _e = subtypes(); if (_e) { _o->subtypes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->subtypes[_i] = _e->Get(_i)->str(); } } else { _o->subtypes.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<Card> Card::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CardT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4382,6 +4978,8 @@ inline ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &
   auto _counters = _o->counters.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Counter>> (_o->counters.size(), [](size_t i, _VectorArgs *__va) { return CreateCounter(*__va->__fbb, __va->__o->counters[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _associations = _o->associations.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Association>> (_o->associations.size(), [](size_t i, _VectorArgs *__va) { return CreateAssociation(*__va->__fbb, __va->__o->associations[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _actions = _o->actions.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Action>> (_o->actions.size(), [](size_t i, _VectorArgs *__va) { return CreateAction(*__va->__fbb, __va->__o->actions[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _dungeon_room = _o->dungeon_room.empty() ? 0 : _fbb.CreateString(_o->dungeon_room);
+  auto _subtypes = _o->subtypes.size() ? _fbb.CreateVectorOfStrings(_o->subtypes) : 0;
   return Haste::Protocol::CreateCard(
       _fbb,
       _id,
@@ -4407,7 +5005,9 @@ inline ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &
       _attached_to_id,
       _counters,
       _associations,
-      _actions);
+      _actions,
+      _dungeon_room,
+      _subtypes);
 }
 
 
@@ -4562,7 +5162,8 @@ inline bool operator==(const CommandT &lhs, const CommandT &rhs) {
       (lhs.phase == rhs.phase) &&
       (lhs.is_mine == rhs.is_mine) &&
       (lhs.is_yield == rhs.is_yield) &&
-      (lhs.text == rhs.text);
+      (lhs.text == rhs.text) &&
+      (lhs.main_deck_ids == rhs.main_deck_ids);
 }
 
 inline bool operator!=(const CommandT &lhs, const CommandT &rhs) {
@@ -4583,7 +5184,8 @@ inline CommandT::CommandT(const CommandT &o)
         phase(o.phase),
         is_mine(o.is_mine),
         is_yield(o.is_yield),
-        text(o.text) {
+        text(o.text),
+        main_deck_ids(o.main_deck_ids) {
   targets.reserve(o.targets.size());
   for (const auto &targets_ : o.targets) { targets.emplace_back((targets_) ? new Haste::Protocol::TargetChoiceT(*targets_) : nullptr); }
 }
@@ -4603,6 +5205,7 @@ inline CommandT &CommandT::operator=(CommandT o) FLATBUFFERS_NOEXCEPT {
   std::swap(is_mine, o.is_mine);
   std::swap(is_yield, o.is_yield);
   std::swap(text, o.text);
+  std::swap(main_deck_ids, o.main_deck_ids);
   return *this;
 }
 
@@ -4629,6 +5232,7 @@ inline void Command::UnPackTo(CommandT *_o, const ::flatbuffers::resolver_functi
   { auto _e = is_mine(); _o->is_mine = _e; }
   { auto _e = is_yield(); _o->is_yield = _e; }
   { auto _e = text(); if (_e) _o->text = _e->str(); }
+  { auto _e = main_deck_ids(); if (_e) { _o->main_deck_ids.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->main_deck_ids[_i] = _e->Get(_i); } } else { _o->main_deck_ids.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<Command> Command::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CommandT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4653,6 +5257,7 @@ inline ::flatbuffers::Offset<Command> CreateCommand(::flatbuffers::FlatBufferBui
   auto _is_mine = _o->is_mine;
   auto _is_yield = _o->is_yield;
   auto _text = _o->text.empty() ? 0 : _fbb.CreateString(_o->text);
+  auto _main_deck_ids = _o->main_deck_ids.size() ? _fbb.CreateVector(_o->main_deck_ids) : 0;
   return Haste::Protocol::CreateCommand(
       _fbb,
       _sequence,
@@ -4668,7 +5273,8 @@ inline ::flatbuffers::Offset<Command> CreateCommand(::flatbuffers::FlatBufferBui
       _phase,
       _is_mine,
       _is_yield,
-      _text);
+      _text,
+      _main_deck_ids);
 }
 
 
@@ -4750,6 +5356,126 @@ inline ::flatbuffers::Offset<CommandRefused> CreateCommandRefused(::flatbuffers:
 }
 
 
+inline bool operator==(const DeckCardT &lhs, const DeckCardT &rhs) {
+  return
+      (lhs.catalog_id == rhs.catalog_id) &&
+      (lhs.name == rhs.name) &&
+      (lhs.main_count == rhs.main_count) &&
+      (lhs.sideboard_count == rhs.sideboard_count);
+}
+
+inline bool operator!=(const DeckCardT &lhs, const DeckCardT &rhs) {
+    return !(lhs == rhs);
+}
+
+
+inline DeckCardT *DeckCard::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<DeckCardT>(new DeckCardT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void DeckCard::UnPackTo(DeckCardT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = catalog_id(); _o->catalog_id = _e; }
+  { auto _e = name(); if (_e) _o->name = _e->str(); }
+  { auto _e = main_count(); _o->main_count = _e; }
+  { auto _e = sideboard_count(); _o->sideboard_count = _e; }
+}
+
+inline ::flatbuffers::Offset<DeckCard> DeckCard::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const DeckCardT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateDeckCard(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<DeckCard> CreateDeckCard(::flatbuffers::FlatBufferBuilder &_fbb, const DeckCardT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const DeckCardT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _catalog_id = _o->catalog_id;
+  auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
+  auto _main_count = _o->main_count;
+  auto _sideboard_count = _o->sideboard_count;
+  return Haste::Protocol::CreateDeckCard(
+      _fbb,
+      _catalog_id,
+      _name,
+      _main_count,
+      _sideboard_count);
+}
+
+
+inline bool operator==(const SideboardingT &lhs, const SideboardingT &rhs) {
+  return
+      (lhs.cards.size() == rhs.cards.size() && std::equal(lhs.cards.cbegin(), lhs.cards.cend(), rhs.cards.cbegin(), [](std::unique_ptr<Haste::Protocol::DeckCardT> const &a, std::unique_ptr<Haste::Protocol::DeckCardT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.minimum_main == rhs.minimum_main) &&
+      (lhs.maximum_sideboard == rhs.maximum_sideboard) &&
+      (lhs.seconds_left == rhs.seconds_left) &&
+      (lhs.is_submitted == rhs.is_submitted);
+}
+
+inline bool operator!=(const SideboardingT &lhs, const SideboardingT &rhs) {
+    return !(lhs == rhs);
+}
+
+
+inline SideboardingT::SideboardingT(const SideboardingT &o)
+      : minimum_main(o.minimum_main),
+        maximum_sideboard(o.maximum_sideboard),
+        seconds_left(o.seconds_left),
+        is_submitted(o.is_submitted) {
+  cards.reserve(o.cards.size());
+  for (const auto &cards_ : o.cards) { cards.emplace_back((cards_) ? new Haste::Protocol::DeckCardT(*cards_) : nullptr); }
+}
+
+inline SideboardingT &SideboardingT::operator=(SideboardingT o) FLATBUFFERS_NOEXCEPT {
+  std::swap(cards, o.cards);
+  std::swap(minimum_main, o.minimum_main);
+  std::swap(maximum_sideboard, o.maximum_sideboard);
+  std::swap(seconds_left, o.seconds_left);
+  std::swap(is_submitted, o.is_submitted);
+  return *this;
+}
+
+inline SideboardingT *Sideboarding::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::unique_ptr<SideboardingT>(new SideboardingT());
+  UnPackTo(_o.get(), _resolver);
+  return _o.release();
+}
+
+inline void Sideboarding::UnPackTo(SideboardingT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+  (void)_o;
+  (void)_resolver;
+  { auto _e = cards(); if (_e) { _o->cards.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cards[_i]) { _e->Get(_i)->UnPackTo(_o->cards[_i].get(), _resolver); } else { _o->cards[_i] = std::unique_ptr<Haste::Protocol::DeckCardT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cards.resize(0); } }
+  { auto _e = minimum_main(); _o->minimum_main = _e; }
+  { auto _e = maximum_sideboard(); _o->maximum_sideboard = _e; }
+  { auto _e = seconds_left(); _o->seconds_left = _e; }
+  { auto _e = is_submitted(); _o->is_submitted = _e; }
+}
+
+inline ::flatbuffers::Offset<Sideboarding> Sideboarding::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const SideboardingT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return CreateSideboarding(_fbb, _o, _rehasher);
+}
+
+inline ::flatbuffers::Offset<Sideboarding> CreateSideboarding(::flatbuffers::FlatBufferBuilder &_fbb, const SideboardingT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  (void)_rehasher;
+  (void)_o;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const SideboardingT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  auto _cards = _o->cards.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::DeckCard>> (_o->cards.size(), [](size_t i, _VectorArgs *__va) { return CreateDeckCard(*__va->__fbb, __va->__o->cards[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _minimum_main = _o->minimum_main;
+  auto _maximum_sideboard = _o->maximum_sideboard;
+  auto _seconds_left = _o->seconds_left;
+  auto _is_submitted = _o->is_submitted;
+  return Haste::Protocol::CreateSideboarding(
+      _fbb,
+      _cards,
+      _minimum_main,
+      _maximum_sideboard,
+      _seconds_left,
+      _is_submitted);
+}
+
+
 inline bool operator==(const EnvelopeT &lhs, const EnvelopeT &rhs) {
   return
       (lhs.message == rhs.message);
@@ -4810,6 +5536,10 @@ inline bool VerifyMessage(::flatbuffers::Verifier &verifier, const void *obj, Me
       auto ptr = reinterpret_cast<const Haste::Protocol::CommandRefused *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case Message::Sideboarding: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::Sideboarding *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -4845,6 +5575,10 @@ inline void *MessageUnion::UnPack(const void *obj, Message type, const ::flatbuf
       auto ptr = reinterpret_cast<const Haste::Protocol::CommandRefused *>(obj);
       return ptr->UnPack(resolver);
     }
+    case Message::Sideboarding: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::Sideboarding *>(obj);
+      return ptr->UnPack(resolver);
+    }
     default: return nullptr;
   }
 }
@@ -4868,6 +5602,10 @@ inline ::flatbuffers::Offset<void> MessageUnion::Pack(::flatbuffers::FlatBufferB
       auto ptr = reinterpret_cast<const Haste::Protocol::CommandRefusedT *>(value);
       return CreateCommandRefused(_fbb, ptr, _rehasher).Union();
     }
+    case Message::Sideboarding: {
+      auto ptr = reinterpret_cast<const Haste::Protocol::SideboardingT *>(value);
+      return CreateSideboarding(_fbb, ptr, _rehasher).Union();
+    }
     default: return 0;
   }
 }
@@ -4888,6 +5626,10 @@ inline MessageUnion::MessageUnion(const MessageUnion &u) : type(u.type), value(n
     }
     case Message::CommandRefused: {
       value = new Haste::Protocol::CommandRefusedT(*reinterpret_cast<Haste::Protocol::CommandRefusedT *>(u.value));
+      break;
+    }
+    case Message::Sideboarding: {
+      value = new Haste::Protocol::SideboardingT(*reinterpret_cast<Haste::Protocol::SideboardingT *>(u.value));
       break;
     }
     default:
@@ -4914,6 +5656,11 @@ inline void MessageUnion::Reset() {
     }
     case Message::CommandRefused: {
       auto ptr = reinterpret_cast<Haste::Protocol::CommandRefusedT *>(value);
+      delete ptr;
+      break;
+    }
+    case Message::Sideboarding: {
+      auto ptr = reinterpret_cast<Haste::Protocol::SideboardingT *>(value);
       delete ptr;
       break;
     }

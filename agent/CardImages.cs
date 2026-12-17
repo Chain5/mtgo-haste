@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,6 +15,7 @@ using Shiny.Card.ViewModels;
 using WotC.MtGO.Client.Common.ServiceLocation;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Core;
+using WotC.MtGO.Client.Model.Core.ResourceManagement;
 using WotC.MtGO.Client.Model.ResourceManagement;
 
 namespace Haste.Agent;
@@ -25,17 +27,21 @@ namespace Haste.Agent;
 internal static class CardImages
 {
     // Change it when the same card would be drawn differently: the images already there are thrown away.
-    private const string DrawingVersion = "1";
+    private const string DrawingVersion = "2";
     private const int CardBackId = 0;
     private const int NoAvatarId = 0;
     private const string NoAvatarUri = "pack://application:,,,/SharedResources;component/Icons/Icon_Default_Avatar.png";
     private const double Scale = 2; // of MTGO's drawing: a card with its border becomes 576 x 790
     private static readonly TimeSpan ArtTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan ArtPollInterval = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan FramePollInterval = TimeSpan.FromMilliseconds(250); // each time the card may be drawn again
     private static readonly string Folder = Path.Combine(AgentLog.Folder, "cards");
     private static readonly HashSet<int> Requested = [];
     private static readonly HashSet<int> RequestedAvatars = [];
     private static readonly Queue<int> Waiting = new();
+    // MTGO's own list of the pictures of the frames. Nothing else tells that one of them is still on its way.
+    private static readonly FieldInfo? FramePicturesField =
+        typeof(BitmapImageManager).GetField("m_bitmapcache", BindingFlags.Static | BindingFlags.NonPublic);
     private static bool _isDrawing;
 
     /// <summary>For a card the player can see. Returns at once; asking again costs nothing.</summary>
@@ -172,7 +178,32 @@ internal static class CardImages
 
         // The game comes first: what MTGO and the player are doing now goes before the next card.
         await Dispatcher.Yield(DispatcherPriority.Background);
-        return Draw(cardDefinition);
+        BitmapSource cardImage = Draw(cardDefinition);
+
+        // MTGO downloads the frame of some cards only when it draws them, and meanwhile draws them without: then once more.
+        var frameClock = Stopwatch.StartNew();
+        while (IsDownloadingFrames() || HasNoFrame(cardImage))
+        {
+            if (frameClock.Elapsed > ArtTimeout)
+                throw new TimeoutException("MTGO did not download its frame");
+            await Task.Delay(FramePollInterval);
+            if (!IsDownloadingFrames())
+                cardImage = Draw(cardDefinition);
+        }
+        return cardImage;
+    }
+
+    private static bool IsDownloadingFrames() =>
+        FramePicturesField?.GetValue(null) is Dictionary<string, BitmapImage> framePictures
+        && framePictures.Values.Any(framePicture => framePicture.CheckAccess() && framePicture.IsDownloading);
+
+    // On the left of the text box there is always some frame.
+    private static bool HasNoFrame(BitmapSource cardImage)
+    {
+        byte[] pixel = new byte[4];
+        Int32Rect place = new((int)(cardImage.PixelWidth * 0.09), (int)(cardImage.PixelHeight * 0.75), 1, 1);
+        cardImage.CopyPixels(place, pixel, stride: 4, offset: 0);
+        return pixel[3] == 0;
     }
 
     private static BitmapSource Draw(ICardDefinition cardDefinition)

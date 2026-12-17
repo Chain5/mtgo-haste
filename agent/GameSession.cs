@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using Haste.Protocol;
@@ -42,6 +41,12 @@ internal sealed class GameSession(IGame _game)
     /// <summary>A command from the client, on the UI thread.</summary>
     public static void RunCommand(CommandT command)
     {
+        if (command.Kind == CommandKind.Sideboard)
+        {
+            SideboardSession.RunCommand(command);
+            return;
+        }
+
         string? refusal = _current is null || _current._isClosed ? "There is no game" : _current.Run(command);
         if (refusal is not null)
             PipeServer.Send(ProtocolWriter.ToFrame(new CommandRefusedT { Reason = refusal }));
@@ -154,8 +159,11 @@ internal sealed class GameSession(IGame _game)
         if (update is not null)
             Publish(update);
 
-        foreach (string change in _gameCapture.ReadChanges())
-            _captureWriter.WriteLine(change);
+        AgentLog.Guard(() =>
+        {
+            foreach (string change in _gameCapture.ReadChanges())
+                _captureWriter.WriteLine(change);
+        });
 
         WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
 
@@ -167,8 +175,11 @@ internal sealed class GameSession(IGame _game)
     {
         update.ElapsedMs = (uint)_clock.ElapsedMilliseconds;
         byte[] frame = ProtocolWriter.ToFrame(update);
-        _frameWriter!.Write(frame, 0, frame.Length);
-        _frameWriter.Flush();
+        AgentLog.Guard(() =>
+        {
+            _frameWriter!.Write(frame, 0, frame.Length);
+            _frameWriter.Flush();
+        });
 
         if (_current is null || _current._isClosed)
         {
@@ -183,7 +194,9 @@ internal sealed class GameSession(IGame _game)
 
         if (_current == this)
         {
-            update.Cards.ForEach(card => AgentLog.Guard(() => CardImages.Request(card.CatalogId)));
+            update.Cards.Select(card => card.CatalogId)
+                .Concat(update.Game?.Prompt?.Options.SelectMany(option => option.ChoiceCatalogIds) ?? [])
+                .ToList().ForEach(catalogId => AgentLog.Guard(() => CardImages.Request(catalogId)));
             foreach (IGamePlayer gamePlayer in _game.Players)
             {
                 AgentLog.Guard(() => CardImages.RequestAvatar(gamePlayer.User?.CurrentAvatar));
@@ -202,7 +215,8 @@ internal sealed class GameSession(IGame _game)
         catalogIds.ForEach(catalogId => AgentLog.Guard(() => CardImages.Request(catalogId)));
     }
 
-    private void WriteLine(Dictionary<string, object?> line) => _captureWriter!.WriteLine(JsonSerializer.Serialize(line));
+    // The recording is for us, the game for the player: one that cannot be written must not stop the other.
+    private void WriteLine(Dictionary<string, object?> line) => AgentLog.Guard(() => _captureWriter!.WriteLine(JsonText.Of(line)));
 
     private void Close()
     {

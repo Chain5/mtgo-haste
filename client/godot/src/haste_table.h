@@ -18,11 +18,14 @@
 #include "card_images.h"
 #include "card_view.h"
 #include "chat_panel.h"
+#include "choice_panel.h"
 #include "core/frame_reader.h"
 #include "core/inbox.h"
 #include "core/interaction.h"
 #include "core/replay.h"
+#include "core/sideboard.h"
 #include "icons.h"
+#include "sideboard_panel.h"
 
 #ifdef _WIN32
 #include "pipe/pipe_client.h"
@@ -93,6 +96,7 @@ private:
     bool isOn(Haste::Protocol::MenuKind menuKind) const;
     void showInteraction();
     void showPictures();
+    void showSideboard();
     void updatePreview();
     // With the mana symbols in it, "{G}", as pictures.
     void drawText(const std::string& text, const Rect& area, int fontSize, int maxLines, const godot::Color& color);
@@ -108,6 +112,7 @@ private:
 
     GameState gameState_;
     Interaction interaction_;
+    Sideboard sideboard_;
     TableLayout layout_;
     std::unordered_map<std::int32_t, CardView*> cardViews_; // owned by the scene tree
     CardImages cardImages_;
@@ -124,6 +129,8 @@ private:
     godot::Label* pileTitle_ = nullptr; // its child
     godot::TextureRect* preview_ = nullptr; // the card under the mouse, big; owned by the scene tree
     ChatPanel* chatPanel_ = nullptr; // these are owned by the scene tree too
+    ChoicePanel* choicePanel_ = nullptr;
+    SideboardPanel* sideboardPanel_ = nullptr;
     godot::PopupMenu* menu_ = nullptr;
     godot::ConfirmationDialog* concedeDialog_ = nullptr;
     godot::Label* shortcuts_ = nullptr;

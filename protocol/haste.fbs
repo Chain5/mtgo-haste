@@ -6,7 +6,7 @@
 namespace Haste.Protocol;
 
 // Bump on any change an older client or agent cannot read.
-enum ProtocolVersion : ushort { Current = 6 }
+enum ProtocolVersion : ushort { Current = 8 }
 
 enum GameStatus : ubyte { Unknown = 0, NotStarted, Started, Finished }
 
@@ -33,7 +33,7 @@ enum MenuKind : ubyte {
 // How far an OK passes: this time, until somebody does something, or to the end of the turn.
 enum PassMode : ubyte { Once = 0, UntilResponse, ThisTurn }
 
-enum CommandKind : ubyte { Action = 0, Menu, Stop, Chat }
+enum CommandKind : ubyte { Action = 0, Menu, Stop, Chat, Sideboard }
 
 table Hello {
   protocol_version: ushort;
@@ -59,12 +59,21 @@ table Action {
   // The mana it costs, as MTGO writes it: "2G" is two and a green, "#rg-" a red or green. MTGO offers also what the player
   // cannot pay. Empty when it costs nothing, or when it may cost less than is written.
   mana_cost: string;
+  number: NumberRange; // the player must pick a number in it, and Command.choice is the number itself
+  choice_catalog_ids: [int]; // when not empty, the choices are cards: the one to show for each
+  // When not empty, the player puts these cards in order, the first to get damage first. The command has them all, in
+  // target_set 0.
+  ordered_ids: [int];
 }
+
+// Only when there are too many to list them in Action.choices.
+table NumberRange { minimum: int; maximum: int; initial: int; }
 
 // The amount is what MTGO proposes. The player can move it, not change the sum.
 table DamageShare { target_id: int; minimum: int; maximum: int; amount: int; }
 
-table Mode { index: ubyte; text: string; }
+// A mode may be chosen more than once, up to its maximum. The sum of the weights stays within Action.mode_maximum.
+table Mode { index: ubyte; text: string; maximum: int = 1; weight: int = 1; }
 
 table TargetSet {
   text: string;
@@ -75,6 +84,8 @@ table TargetSet {
   is_distributed: bool; // the player also divides total_to_assign among the targets
   total_to_assign: int; // at most
   must_assign_all: bool;
+  confirms_own: bool; // ask before targeting a card of the player
+  comments: [string]; // what happens to the first target, to the second, ...: their order matters
 }
 
 table Prompt {
@@ -120,6 +131,7 @@ table Player {
   clock_seconds: int;
   mana: [Mana];
   avatar_id: int; // the agent leaves its picture in avatars/<avatar_id>.png, next to the cards. 0 when they have none
+  dungeons_completed: int;
 }
 
 // The name is the printed one: "+1/+1", "charge".
@@ -156,6 +168,8 @@ table Card {
   counters: [Counter];
   associations: [Association];
   actions: [Action];
+  dungeon_room: string; // where its owner is, for a dungeon
+  subtypes: [string]; // "Elf", "Forest"
 }
 
 // A line of the game's log, with MTGO's marks: "@P" before a player, "@[Shock@:1234,56:@]" for a card. Or of the chat, as written.
@@ -181,8 +195,8 @@ table Command {
   sequence: ulong; // the last update the player had seen
   card_id: int; // 0 for an option of the prompt
   action_id: uint;
-  choice: int; // index in Action.choices
-  modes: [ubyte]; // Mode.index
+  choice: int; // index in Action.choices, or a number in Action.number
+  modes: [ubyte]; // Mode.index, repeated for a mode chosen more than once
   targets: [TargetChoice];
   kind: CommandKind;
   pass: PassMode; // for an OK
@@ -192,15 +206,29 @@ table Command {
   is_mine: bool; // the stop of the player's own turn
   is_yield: bool; // not the stop: pass until there
   text: string; // to write in the chat
+  main_deck_ids: [int]; // for Sideboard: the catalog id of every card the player wants in the main deck, repeated for each copy
 }
 
 // An id repeated in a distributed set means more of the total: [7, 7, 9] is two to 7 and one to 9.
+// A mode chosen twice asks for its targets twice: the first TargetChoice of the set is for the first time, and so on.
 table TargetChoice { target_set: int; target_ids: [int]; }
 
 // The agent did not do the last command, and nothing changed. A command that was done has no answer but the next updates.
 table CommandRefused { reason: string; }
 
-union Message { Hello, Update, Command, CommandRefused }
+// How many copies of a card are in the main deck and in the sideboard.
+table DeckCard { catalog_id: int; name: string; main_count: int; sideboard_count: int; }
+
+// Between two games of a match, the player can change their deck. Sent at every change, and with no cards when it is over.
+table Sideboarding {
+  cards: [DeckCard]; // in the order to show them
+  minimum_main: int;
+  maximum_sideboard: int;
+  seconds_left: int;
+  is_submitted: bool; // MTGO has the deck: the next game begins when the opponent is ready too, or the time is over
+}
+
+union Message { Hello, Update, Command, CommandRefused, Sideboarding }
 
 table Envelope { message: Message (required); }
 

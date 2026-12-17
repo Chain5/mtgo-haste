@@ -10,6 +10,9 @@ namespace haste {
 // MTGO marks the italics of a prompt with "@i": "Scry 2. @i(Click a card.)@i" becomes "Scry 2. (Click a card.)".
 std::string toPlainText(std::string_view promptText);
 
+// In small letters and without accents, to search in it: "Lim-Dûl" becomes "lim-dul".
+std::string toSearchText(std::string_view text);
+
 // A word with the spaces after it, a line break, or a mana symbol.
 struct TextPiece {
     std::string text;

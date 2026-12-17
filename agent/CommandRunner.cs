@@ -30,9 +30,11 @@ internal static class CommandRunner
         {
             if (gameAction is ICombatDamageAssignmentAction combatDamageAssignmentAction)
                 return AssignDamage(game, combatDamageAssignmentAction, command.Targets ?? []);
+            if (gameAction is IOrderingAction orderingAction)
+                return Order(game, orderingAction, command.Targets ?? []);
 
             string? refusal = Choose(game, gameAction, command.Choice)
-                ?? (cardAction is null ? null : ChooseModes(cardAction, command.Modes ?? []) ?? ChooseTargets(cardAction, command.Targets ?? []));
+                ?? (cardAction is null ? null : ChooseModesAndTargets(cardAction, command.Modes ?? [], command.Targets ?? []));
             if (refusal is null)
             {
                 gameAction.SelectedModifiers = ModifiersOf(gameAction, command);
@@ -84,83 +86,125 @@ internal static class CommandRunner
         return null;
     }
 
-    private static string? Choose(IGame game, IGameAction gameAction, int choiceIndex)
+    private static string? Order(IGame game, IOrderingAction orderingAction, List<TargetChoiceT> targetChoices)
     {
-        List<(string Name, System.Action Choose)> choices = GameActions.ChoicesOf(game, gameAction);
+        var cardIds = targetChoices.SelectMany(targetChoice => targetChoice.TargetIds ?? []).ToList();
+        var offeredCards = orderingAction.OrderedTargets.ToList();
+        if (!cardIds.OrderBy(cardId => cardId).SequenceEqual(offeredCards.Select(gameCard => gameCard.Id).OrderBy(cardId => cardId)))
+            return "These are not the cards to put in order";
+
+        // As MTGO does: the order goes first, and only if the player changed it. Then the OK, too old by then. See AssignDamage.
+        if (!cardIds.SequenceEqual(offeredCards.Select(gameCard => gameCard.Id)))
+        {
+            orderingAction.OrderedTargets.Clear();
+            cardIds.ForEach(cardId => orderingAction.OrderedTargets.Add(offeredCards.First(gameCard => gameCard.Id == cardId)));
+            game.ExecuteAction(orderingAction);
+        }
+        if (game.Prompt.Options.Values.SelectMany(gameActions => gameActions).FirstOrDefault(GameActions.IsOk) is IGameAction okAction)
+        {
+            okAction.IgnoreThisTimestamp();
+            game.ExecuteAction(okAction);
+        }
+        return null;
+    }
+
+    private static string? Choose(IGame game, IGameAction gameAction, int choice)
+    {
+        if (gameAction is INumericAction numericAction && GameActions.HasNumberToType(numericAction))
+        {
+            if (choice < numericAction.Minimum || choice > numericAction.Maximum)
+                return "This number is not allowed";
+            numericAction.ChosenNumber = choice;
+            return null;
+        }
+
+        List<(string Name, int CatalogId, System.Action Choose)> choices = GameActions.ChoicesOf(game, gameAction);
         if (choices.Count == 0)
         {
             return gameAction is IManaPoolAction or INumericAction or ISelectFromListAction or ISelectPlayerAction
+                    or ICardSelectorAction or ICardWishAction
                 ? "There is nothing to choose"
                 : null;
         }
-        if (choiceIndex < 0 || choiceIndex >= choices.Count)
+        if (choice < 0 || choice >= choices.Count)
             return "This choice does not exist";
-        choices[choiceIndex].Choose();
+        choices[choice].Choose();
         return null;
     }
 
-    private static string? ChooseModes(ICardAction cardAction, List<byte> chosenModes)
+    private static string? ChooseModesAndTargets(ICardAction cardAction, List<byte> chosenModes, List<TargetChoiceT> targetChoices)
     {
-        if (!GameActions.HasModesToChoose(cardAction))
-            return null;
-
-        cardAction.ResetModalInformation();
-        var modes = GameActions.ModesOf(cardAction).Where(mode => chosenModes.Contains(mode.Index)).ToList();
-        if (modes.Count != chosenModes.Count || modes.Count < cardAction.ModeMinChoices || modes.Count > cardAction.ModeMaxChoices)
-            return "These modes cannot be chosen";
-        cardAction.ModeChoiceMapping = string.Concat(modes.Select(mode => mode.Index));
-        return null;
-    }
-
-    private static string? ChooseTargets(ICardAction cardAction, List<TargetChoiceT> targetChoices)
-    {
-        if (!GameActions.NeedsTargets(cardAction))
-            return null;
-
-        var allTargetSets = cardAction.Targets.ToList();
-        List<ITargetSet> neededTargetSets = allTargetSets;
+        List<(ITargetSet TargetSet, List<int> TargetIds)> questions;
         if (GameActions.HasModesToChoose(cardAction))
         {
-            // MTGO reads the sets in this order: the common ones, then those of each chosen mode.
-            neededTargetSets = allTargetSets.Where(targetSet => targetSet.RelatedPropertyKey == 0)
-                .Concat(GameActions.ModesOf(cardAction).Where(mode => mode.Id != 0)
-                    .SelectMany(mode => allTargetSets.Where(targetSet => targetSet.RelatedPropertyKey == mode.Id)))
-                .ToList();
+            ResetModes(cardAction);
+            List<ChoosableMode> modes = GameActions.ModesOf(cardAction);
+            var counts = modes.ToDictionary(mode => mode.Index, mode => chosenModes.Count(chosenMode => chosenMode == mode.Index));
+            if (counts.Values.Sum() != chosenModes.Count || modes.Any(mode => counts[mode.Index] > mode.Maximum)
+                || chosenModes.Count < cardAction.ModeMinChoices || modes.Sum(mode => counts[mode.Index] * mode.Weight) > cardAction.ModeMaxChoices)
+            {
+                return "These modes cannot be chosen";
+            }
+
+            // MTGO reads the sets in this order: the common ones, then those of each chosen mode, as many times as it was chosen.
+            questions = QuestionsOf(cardAction, 0, 1, targetChoices);
+            foreach (ChoosableMode mode in modes.Where(mode => mode.Id != 0 && counts[mode.Index] > 0))
+                questions.AddRange(QuestionsOf(cardAction, mode.Id, counts[mode.Index], targetChoices));
+            cardAction.ModeChoiceMapping = string.Concat(chosenModes.OrderBy(chosenMode => chosenMode));
             cardAction.Targets.Clear();
-            neededTargetSets.ForEach(cardAction.Targets.Add);
+            questions.ForEach(question => cardAction.Targets.Add(question.TargetSet));
+        }
+        else
+        {
+            questions = cardAction.Targets?.Select((targetSet, index) => (targetSet, TargetIdsFor(targetChoices, index, 0))).ToList() ?? [];
         }
 
-        foreach (ITargetSet targetSet in neededTargetSets)
+        return GameActions.NeedsTargets(cardAction)
+            ? questions.Select(question => ChooseTargets(question.TargetSet, question.TargetIds)).FirstOrDefault(refusal => refusal is not null)
+            : null;
+    }
+
+    private static List<(ITargetSet TargetSet, List<int> TargetIds)> QuestionsOf(
+        ICardAction cardAction, uint modeId, int timesChosen, List<TargetChoiceT> targetChoices)
+    {
+        var targetSets = cardAction.Targets.Select((targetSet, index) => (TargetSet: targetSet, Index: index))
+            .Where(entry => entry.TargetSet.RelatedPropertyKey == modeId).ToList();
+        return Enumerable.Range(0, timesChosen)
+            .SelectMany(time => targetSets.Select(entry =>
+                (time == 0 ? entry.TargetSet : MtgoPlay.CopyOf(entry.TargetSet), TargetIdsFor(targetChoices, entry.Index, time))))
+            .ToList();
+    }
+
+    private static List<int> TargetIdsFor(List<TargetChoiceT> targetChoices, int targetSetIndex, int time) =>
+        targetChoices.Where(targetChoice => targetChoice.TargetSet == targetSetIndex).ElementAtOrDefault(time)?.TargetIds ?? [];
+
+    private static string? ChooseTargets(ITargetSet targetSet, List<int> targetIds)
+    {
+        RemoveTargets(targetSet);
+
+        List<(ITargetable Target, int Amount)> chosenTargets = [];
+        foreach (IGrouping<int, int> sameTarget in targetIds.GroupBy(targetId => targetId))
         {
-            int index = allTargetSets.IndexOf(targetSet);
-            var targetIds = targetChoices.Where(targetChoice => targetChoice.TargetSet == index)
-                .SelectMany(targetChoice => targetChoice.TargetIds ?? []).ToList();
-            RemoveTargets(targetSet);
+            // MTGO narrows the legal targets after each one, for spells such as "two creatures with the same controller".
+            ITargetable? target = targetSet.LegalTargets.FirstOrDefault(legalTarget => legalTarget.Id == sameTarget.Key);
 
-            List<(ITargetable Target, int Amount)> chosenTargets = [];
-            foreach (IGrouping<int, int> sameTarget in targetIds.GroupBy(targetId => targetId))
-            {
-                // MTGO narrows the legal targets after each one, for spells such as "two creatures with the same controller".
-                ITargetable? target = targetSet.LegalTargets.FirstOrDefault(legalTarget => legalTarget.Id == sameTarget.Key);
+            if (target is null || targetSet.CurrentTargets.Count >= targetSet.MaximumTargets)
+                return "These targets are not legal together";
 
-                if (target is null || targetSet.CurrentTargets.Count >= targetSet.MaximumTargets)
-                    return "These targets are not legal together";
+            targetSet.AddTarget(target);
+            chosenTargets.Add((target, sameTarget.Count()));
+        }
 
-                targetSet.AddTarget(target);
-                chosenTargets.Add((target, sameTarget.Count()));
-            }
+        if (targetSet.CurrentTargets.Count < targetSet.MinimumTargets && !targetSet.PutOnStackWithoutTargets)
+            return "Some targets are missing";
 
-            if (targetSet.CurrentTargets.Count < targetSet.MinimumTargets && !targetSet.PutOnStackWithoutTargets)
-                return "Some targets are missing";
-
-            if (targetSet.IsDistributedAmongTargets)
-            {
-                if (targetIds.Count > targetSet.TotalToAssign)
-                    return "That is more than you can divide";
-                if (targetIds.Count < targetSet.TotalToAssign && GameActions.MustAssignAll(targetSet))
-                    return "Something is left to divide";
-                chosenTargets.ForEach(chosenTarget => targetSet.ModifyTargetValue(chosenTarget.Target, chosenTarget.Amount));
-            }
+        if (targetSet.IsDistributedAmongTargets)
+        {
+            if (targetIds.Count > targetSet.TotalToAssign)
+                return "That is more than you can divide";
+            if (targetIds.Count < targetSet.TotalToAssign && GameActions.MustAssignAll(targetSet))
+                return "Something is left to divide";
+            chosenTargets.ForEach(chosenTarget => targetSet.ModifyTargetValue(chosenTarget.Target, chosenTarget.Amount));
         }
         return null;
     }
@@ -175,8 +219,14 @@ internal static class CommandRunner
             RemoveTargets(targetSet);
 
         if (GameActions.HasModesToChoose(cardAction))
-            cardAction.ResetModalInformation();
+            ResetModes(cardAction);
     });
+
+    private static void ResetModes(ICardAction cardAction)
+    {
+        cardAction.FinalizeInitialTargetsForModals(); // MTGO forgets it when no mode has targets, and then cannot go back
+        cardAction.ResetModalInformation();
+    }
 
     private static void RemoveTargets(ITargetSet targetSet)
     {

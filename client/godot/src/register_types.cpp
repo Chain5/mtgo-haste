@@ -3,7 +3,9 @@
 
 #include "card_view.h"
 #include "chat_panel.h"
+#include "choice_panel.h"
 #include "haste_table.h"
+#include "sideboard_panel.h"
 
 namespace {
 
@@ -11,6 +13,8 @@ void initialize(godot::ModuleInitializationLevel level) {
     if (level == godot::MODULE_INITIALIZATION_LEVEL_SCENE) {
         GDREGISTER_INTERNAL_CLASS(haste::CardView);
         GDREGISTER_INTERNAL_CLASS(haste::ChatPanel);
+        GDREGISTER_INTERNAL_CLASS(haste::ChoicePanel);
+        GDREGISTER_INTERNAL_CLASS(haste::SideboardPanel);
         GDREGISTER_CLASS(haste::HasteTable);
     }
 }

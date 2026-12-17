@@ -19,6 +19,23 @@ std::string toPlainText(std::string_view promptText) {
     return plainText;
 }
 
+std::string toSearchText(std::string_view text) {
+    // From U+00C0 to U+00FF, the only accents in the names of MTGO.
+    constexpr std::string_view Plain = "aaaaaaaceeeeiiiidnooooo*ouuuuytsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+    static_assert(Plain.size() == 64);
+    std::string searchText;
+    searchText.reserve(text.size());
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        const char letter = text[index];
+        if (letter == '\xC3' && index + 1 < text.size()) {
+            searchText += Plain[static_cast<unsigned char>(text[++index]) & 0x3F];
+        } else {
+            searchText += letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter;
+        }
+    }
+    return searchText;
+}
+
 std::vector<TextPiece> splitText(std::string_view text) {
     std::vector<TextPiece> pieces;
     while (!text.empty()) {
