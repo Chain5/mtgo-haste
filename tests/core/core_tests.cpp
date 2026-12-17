@@ -642,6 +642,23 @@ void ordersTheHand() {
     CHECK(placementOf(layout, 10).x < placementOf(layout, 11).x); // just drawn: last
 }
 
+void groupsLands() {
+    protocol::UpdateT update;
+    update.is_snapshot = true;
+    for (std::int32_t id = 1; id <= 4; ++id) {
+        update.cards.push_back(makeCard(id, 0, protocol::Zone::Battlefield));
+        update.cards.back()->controller_seat = 1;
+        update.cards.back()->types = "Land, Basic";
+        update.cards.back()->name = "Island";
+    }
+    update.cards[1]->is_tapped = update.cards[3]->is_tapped = true;
+    const haste::TableLayout layout = haste::layoutTable(stateOf(update), 1600, 900);
+    const auto x = [&](std::int32_t cardId) { return placementOf(layout, cardId).x; };
+    const float width = placementOf(layout, 1).width;
+    CHECK(std::abs(x(1) - x(3)) < width / 2 && std::abs(x(2) - x(4)) < width / 2); // each with its own
+    CHECK(std::abs(x(1) - x(2)) > width && std::abs(x(3) - x(4)) > width);
+}
+
 } // namespace
 
 int main(int argumentCount, char** arguments) {
@@ -671,6 +688,7 @@ int main(int argumentCount, char** arguments) {
         replaysAtThePaceOfTheGame();
         cleansThePromptText();
         ordersTheHand();
+        groupsLands();
     }
     std::puts("OK");
     return 0;

@@ -1,7 +1,11 @@
 #include "core/table_layout.h"
+#include "haste_generated.h"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -16,6 +20,7 @@ namespace {
 constexpr float CardRatio = 288.0F / 395.0F; // of the pictures the agent makes
 constexpr float Margin = 8;
 constexpr float AttachmentOffset = 0.18F; // of the card's height: the name of the card behind stays readable
+constexpr float GroupOffset = 0.15F; // of a slot: equal lands overlap
 
 using Cards = std::vector<const protocol::CardT*>;
 
@@ -36,6 +41,15 @@ Rect inset(const Rect& rect) {
     return {rect.x + Margin, rect.y + Margin, rect.width - 2 * Margin, rect.height - 2 * Margin};
 }
 
+// Equal lands share a group, tapped and untapped apart. Empty: the card stays alone.
+std::string landGroup(const protocol::CardT& card, const std::unordered_map<std::int32_t, Cards>& attachments) {
+    if (card.zone != protocol::Zone::Battlefield || !hasWord(card.types, "Land") || hasWord(card.types, "Creature")
+        || card.is_face_down || !card.counters.empty() || attachments.contains(card.id)) {
+        return {};
+    }
+    return card.name + (card.is_tapped ? "|tapped" : "|untapped");
+}
+
 class Placer {
 public:
     Placer(std::vector<CardPlacement>& placements, const std::unordered_map<std::int32_t, Cards>& attachments)
@@ -51,18 +65,28 @@ public:
         const float cardWidth = cardHeight * CardRatio;
         const bool hasTapped = std::ranges::any_of(cards, &protocol::CardT::is_tapped);
         const float slotWidth = std::min(hasTapped ? cardHeight : cardWidth, area.width);
-        const auto gapCount = static_cast<float>(cards.size() - 1);
+        const auto advance = [&](std::size_t index) {
+            const std::string group = landGroup(*cards[index], attachments_);
+            return !group.empty() && group == landGroup(*cards[index - 1], attachments_) ? GroupOffset : 1.0F;
+        };
+        float gapCount = 0;
+        for (std::size_t index = 1; index < cards.size(); ++index) {
+            gapCount += advance(index);
+        }
         const float step = gapCount == 0 ? 0 : std::min(slotWidth + Margin, (area.width - slotWidth) / gapCount);
 
         float x = area.x + (area.width - step * gapCount) / 2;
-        for (const protocol::CardT* card : cards) {
+
+        for (std::size_t index = 0; index < cards.size(); ++index) {
+            const protocol::CardT* card = cards[index];
+            if (index > 0)
+                x += step * advance(index);
             float y = area.y + area.height / 2;
-            if (combatLine && (card->is_attacking || card->is_blocking)) {
+            if (combatLine && (card->is_attacking || card-> is_blocking)) {
                 const float distance = (card->is_tapped ? cardWidth : cardHeight) / 2 + Margin / 2;
                 y = y < *combatLine ? *combatLine - distance : *combatLine + distance;
             }
             place(*card, {x, y, cardWidth, cardHeight});
-            x += step;
         }
     }
 
@@ -259,6 +283,10 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
         default:
             break;
         }
+    }
+
+    for (Side* side : {&opponent, &local}) {
+        std::ranges::stable_sort(side->others, {}, [&](const protocol::CardT* card) { return landGroup(*card, attachments); });
     }
 
     Placer placer(layout.cards, attachments);
