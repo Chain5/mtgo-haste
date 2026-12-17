@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <tuple>
 #include <unordered_map>
 
 namespace haste {
@@ -41,13 +42,21 @@ Rect inset(const Rect& rect) {
     return {rect.x + Margin, rect.y + Margin, rect.width - 2 * Margin, rect.height - 2 * Margin};
 }
 
-// Equal lands share a group, tapped and untapped apart. Empty: the card stays alone.
-std::string landGroup(const protocol::CardT& card, const std::unordered_map<std::int32_t, Cards>& attachments) {
-    if (card.zone != protocol::Zone::Battlefield || !hasWord(card.types, "Land") || hasWord(card.types, "Creature")
-        || card.is_face_down || !card.counters.empty() || attachments.contains(card.id)) {
+// Equal permanents share a group. Empty: the card stays alone.
+std::string permanentGroup(const protocol::CardT& card, const std::unordered_map<std::int32_t, Cards>& attachments) {
+    if (card.zone != protocol::Zone::Battlefield || card.name.empty() || card.is_face_down || card.is_attacking || card.is_blocking
+        || card.attached_to_id != 0 || attachments.contains(card.id)) {
         return {};
     }
-    return card.name + (card.is_tapped ? "|tapped" : "|untapped");
+    std::string group = card.name + '|' + card.types;
+    for (const int value : {static_cast<int>(card.is_tapped), static_cast<int>(card.is_summoning_sick), card.power, card.toughness,
+                            card.damage, card.loyalty}) {
+        group += '|' + std::to_string(value);
+    }
+    for (const auto& counter : card.counters) {
+        group += '|' + counter->name + '=' + std::to_string(counter->count);
+    }
+    return group;
 }
 
 class Placer {
@@ -66,8 +75,8 @@ public:
         const bool hasTapped = std::ranges::any_of(cards, &protocol::CardT::is_tapped);
         const float slotWidth = std::min(hasTapped ? cardHeight : cardWidth, area.width);
         const auto advance = [&](std::size_t index) {
-            const std::string group = landGroup(*cards[index], attachments_);
-            return !group.empty() && group == landGroup(*cards[index - 1], attachments_) ? GroupOffset : 1.0F;
+            const std::string group = permanentGroup(*cards[index], attachments_);
+            return !group.empty() && group == permanentGroup(*cards[index - 1], attachments_) ? GroupOffset : 1.0F;
         };
         float gapCount = 0;
         for (std::size_t index = 1; index < cards.size(); ++index) {
@@ -79,10 +88,11 @@ public:
 
         for (std::size_t index = 0; index < cards.size(); ++index) {
             const protocol::CardT* card = cards[index];
-            if (index > 0)
+            if (index > 0) {
                 x += step * advance(index);
+            }
             float y = area.y + area.height / 2;
-            if (combatLine && (card->is_attacking || card-> is_blocking)) {
+            if (combatLine && (card->is_attacking || card->is_blocking)) {
                 const float distance = (card->is_tapped ? cardWidth : cardHeight) / 2 + Margin / 2;
                 y = y < *combatLine ? *combatLine - distance : *combatLine + distance;
             }
@@ -286,7 +296,12 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
     }
 
     for (Side* side : {&opponent, &local}) {
-        std::ranges::stable_sort(side->others, {}, [&](const protocol::CardT* card) { return landGroup(*card, attachments); });
+        for (Cards* cards : {&side->creatures, &side->others}) {
+            // By name first: who attacks leaves the group, but stays near it.
+            std::ranges::stable_sort(*cards, {}, [&](const protocol::CardT* card) {
+                return std::tuple(hasWord(card->types, "Land"), card->name, permanentGroup(*card, attachments));
+            });
+        }
     }
 
     Placer placer(layout.cards, attachments);

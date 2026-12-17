@@ -659,6 +659,27 @@ void groupsLands() {
     CHECK(std::abs(x(1) - x(2)) > width && std::abs(x(3) - x(4)) > width);
 }
 
+void groupsCreatures() {
+    protocol::UpdateT update;
+    update.is_snapshot = true;
+    for (std::int32_t id = 1; id <= 5; ++id) {
+        update.cards.push_back(makeCard(id, 0, protocol::Zone::Battlefield));
+        protocol::CardT& card = *update.cards.back();
+        card.controller_seat = 1;
+        card.types = "Creature";
+        card.name = "Goblin";
+        card.power = card.toughness = 1;
+    }
+    update.cards[2]->power = 2;
+    update.cards[3]->counters.push_back(std::make_unique<protocol::CounterT>());
+    update.cards[4]->is_attacking = true;
+    const haste::TableLayout layout = haste::layoutTable(stateOf(update), 1600, 900);
+    const auto distance = [&](std::int32_t cardId) { return std::abs(placementOf(layout, cardId).x - placementOf(layout, 1).x); };
+    const float width = placementOf(layout, 1).width;
+    CHECK(distance(2) < width / 2);
+    CHECK(distance(3) > width / 2 && distance(4) > width / 2 && distance(5) > width / 2);
+}
+
 } // namespace
 
 int main(int argumentCount, char** arguments) {
@@ -689,6 +710,7 @@ int main(int argumentCount, char** arguments) {
         cleansThePromptText();
         ordersTheHand();
         groupsLands();
+        groupsCreatures();
     }
     std::puts("OK");
     return 0;

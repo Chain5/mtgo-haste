@@ -93,7 +93,7 @@ private:
     bool isOn(Haste::Protocol::MenuKind menuKind) const;
     void showInteraction();
     void showPictures();
-    void updatePreview(double delta);
+    void updatePreview();
     // With the mana symbols in it, "{G}", as pictures.
     void drawText(const std::string& text, const Rect& area, int fontSize, int maxLines, const godot::Color& color);
     void showLog();
@@ -130,7 +130,6 @@ private:
     std::optional<StepHalf> hoveredStepHalf_;
     godot::Vector2 mousePosition_ = {-1, -1};
     std::int32_t hoveredCardId_ = 0;
-    double hoverSeconds_ = 0;
     std::int32_t shownGameId_ = 0;
     bool hasChanged_ = false;
     double secondsSinceUpdate_ = 0;

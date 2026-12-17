@@ -9,6 +9,7 @@
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/font.hpp>
+#include <godot_cpp/classes/global_constants.hpp>
 #include <godot_cpp/classes/input.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
@@ -35,7 +36,6 @@ const godot::Color Grey(0.65F, 0.68F, 0.72F);
 const godot::Color Accent(0.45F, 0.85F, 0.95F);
 const godot::Color LegalTarget(1, 0.75F, 0.25F);
 const godot::Color ChosenTarget(0.4F, 0.95F, 0.45F);
-constexpr double PreviewDelaySeconds = 0.25;
 constexpr float DragDistance = 8; // less is a click
 const godot::Color ButtonColor(0.22F, 0.25F, 0.3F);
 const godot::Color DefaultButtonColor(0.15F, 0.4F, 0.48F);
@@ -68,7 +68,7 @@ constexpr const char* Shortcuts =
     "Esc\tCancel\n"
     "F1\tThis list\n"
     "F11\tFull screen\n\n"
-    "Right click on a card: all its actions.   On the table: the menu.\n"
+    "Right click on a card (hold): see it big.   On the table: the menu.\n"
     "Click a step: stop there, above in their turn, below in yours.   Right click: pass until there.";
 
 godot::String toGodot(const std::string& text) {
@@ -271,7 +271,7 @@ void HasteTable::_process(double delta) {
     if (avatarImages_.advance(delta) || hasNewSymbol) {
         queue_redraw();
     }
-    updatePreview(delta);
+    updatePreview();
 }
 
 void HasteTable::readPipe() {
@@ -479,16 +479,17 @@ void HasteTable::click(float x, float y) {
     showInteraction();
 }
 
-// It undoes what was begun. With nothing begun, it opens all that can be done here.
+// On a card it only shows it big. Elsewhere it undoes what was begun or, with nothing begun, opens the menu.
 void HasteTable::rightClick(const godot::Vector2& position) {
     const std::int32_t cardId = cardAt(layout_, position.x, position.y);
+    if (cardId != 0 && !drag_) {
+        return; // updatePreview shows it as long as the button is held
+    }
+
     if (drag_ || !interaction_.isIdle()) {
         cancel();
     } else if (const std::optional<StepHalf> stepHalf = stepHalfAt(position)) {
         sendStop(*stepHalf, true);
-    } else if (cardId != 0 && !gameState_.cardsById().at(cardId).actions.empty()) {
-        clickCard(cardId, Interaction::Click::List);
-        showInteraction();
     } else if (layout_.openPile) {
         cancel();
     } else if (gameState_.hasSnapshot()) {
@@ -755,7 +756,7 @@ void HasteTable::showPictures() {
     }
 }
 
-void HasteTable::updatePreview(double delta) {
+void HasteTable::updatePreview() {
     const std::int32_t cardId = isDragging() ? heldCard_->cardId : cardAt(layout_, mousePosition_.x, mousePosition_.y);
     if (cardId != hoveredCardId_) {
         for (const std::int32_t changedId : {hoveredCardId_, cardId}) {
@@ -764,15 +765,12 @@ void HasteTable::updatePreview(double delta) {
             }
         }
         hoveredCardId_ = cardId;
-        // Already looking at one, the player wants the next at once.
-        hoverSeconds_ = preview_->is_visible() ? PreviewDelaySeconds : 0;
     }
     const bool isZooming = isKeyHeld(godot::KEY_Z) || isKeyHeld(godot::KEY_Q);
-    hoverSeconds_ += isZooming ? PreviewDelaySeconds : delta;
-
+    const bool isShown = isZooming || godot::Input::get_singleton()->is_mouse_button_pressed(godot::MOUSE_BUTTON_RIGHT);
     const auto card = gameState_.cardsById().find(cardId);
     godot::Ref<godot::Texture2D> picture;
-    if (!isDragging() && card != gameState_.cardsById().end() && card->second.catalog_id > 0 && hoverSeconds_ >= PreviewDelaySeconds) {
+    if (isShown && !isDragging() && card != gameState_.cardsById().end() && card->second.catalog_id > 0) {
         picture = cardImages_.find(card->second.catalog_id);
     }
     preview_->set_visible(picture.is_valid());
