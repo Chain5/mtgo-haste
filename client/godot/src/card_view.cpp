@@ -4,6 +4,7 @@
 #include <cmath>
 #include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/style_box_flat.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <string>
 
 namespace haste {
@@ -150,7 +151,10 @@ void CardView::_process(double delta) {
     if (hasArrived) {
         pose_ = targetPose_;
         hoverScale_ = targetScale;
-        set_process(false);
+        set_process(card_.is_summoning_sick); // its waves never stop
+    }
+    if (card_.is_summoning_sick) {
+        queue_redraw();
     }
     applyPose();
 }
@@ -213,6 +217,9 @@ void CardView::drawState() {
     if (card_.is_hidden) {
         return;
     }
+    if (card_.is_summoning_sick) {
+        drawSummoningSickness();
+    }
 
     // MTGO gives an ability on the stack the number, and so the picture, of the card it comes from.
     if (picture_.is_valid() && card_.name.find(" Ability from ") != std::string::npos) {
@@ -255,6 +262,23 @@ void CardView::drawState() {
         drawOutline({0.95F, 0.35F, 0.3F}, 2);
     } else if (isPlayable_) {
         drawOutline({0.45F, 0.85F, 0.95F}, 2);
+    }
+}
+
+// Greyed out, with waves that start from the center and fade before the edge.
+void CardView::drawSummoningSickness() {
+    constexpr int WaveCount = 3;
+    constexpr double WaveSeconds = 5;
+    constexpr float FullTurn = 4 * RightAngle;
+
+    const godot::Vector2 size = get_size();
+    drawBox({{0, 0}, size}, {0.2F, 0.22F, 0.26F, 0.5F}, CornerRadius);
+    // The same clock for all the cards: they pulse together.
+    const double waves = static_cast<double>(godot::Time::get_singleton()->get_ticks_msec()) / 1000 / WaveSeconds;
+    for (int index = 0; index < WaveCount; ++index) {
+        const auto progress = static_cast<float>(std::fmod(waves + static_cast<double>(index) / WaveCount, 1.0));
+        draw_arc(size / 2, std::max(1.0F, progress * size.x / 2), 0, FullTurn, 48, {0.85F, 0.92F, 1, 0.8F * (1 - progress)},
+                 std::max(1.5F, size.y * 0.024F), true);
     }
 }
 

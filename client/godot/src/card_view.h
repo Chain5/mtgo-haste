@@ -47,6 +47,7 @@ private:
     void drawPicture();
     void drawAsText();
     void drawState();
+    void drawSummoningSickness();
     void drawBox(const godot::Rect2& area, const godot::Color& color, float cornerRadius);
     void drawOutline(const godot::Color& color, float thickness);
     void write(const std::string& text, float baseline, float height, godot::HorizontalAlignment alignment,
