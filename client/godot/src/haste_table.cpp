@@ -41,8 +41,8 @@ const godot::Color PanelColor(0.11F, 0.125F, 0.15F, 0.8F);
 const godot::Color Dark(0.04F, 0.05F, 0.06F);
 const godot::Color RedZone(0.8F, 0.13F, 0.11F);
 
-constexpr std::array<const char*, 12> StepNames{"Untap", "Upkeep", "Draw", "Main", "Begin Combat", "Attack",
-                                                "Block", "Damage", "End Combat", "Main", "End", "Cleanup"};
+constexpr std::array<const char*, 12> StepNames{"Untap", "Upkeep", "Draw", "First Main", "Begin Combat", "Attack",
+                                                "Block", "Damage", "End Combat", "Second Main", "End", "Cleanup"};
 constexpr std::array<const char*, 5> PileNames{"Graveyard", "Exile", "Revealed", "Command and effects", "Sideboard"};
 
 // The entries of the menu that are not MTGO's. Those are numbered by their MenuKind.
