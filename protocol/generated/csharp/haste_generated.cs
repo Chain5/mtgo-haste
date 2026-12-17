@@ -1996,6 +1996,7 @@ public struct Card : IFlatbufferObject
   public byte[] GetDungeonRoomArray() { return __p.__vector_as_array<byte>(52); }
   public string Subtypes(int j) { int o = __p.__offset(54); return o != 0 ? __p.__string(__p.__vector(o) + j * 4) : null; }
   public int SubtypesLength { get { int o = __p.__offset(54); return o != 0 ? __p.__vector_len(o) : 0; } }
+  public int PictureId { get { int o = __p.__offset(56); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
 
   public static Offset<Haste.Protocol.Card> CreateCard(FlatBufferBuilder builder,
       int id = 0,
@@ -2023,8 +2024,10 @@ public struct Card : IFlatbufferObject
       VectorOffset associationsOffset = default(VectorOffset),
       VectorOffset actionsOffset = default(VectorOffset),
       StringOffset dungeon_roomOffset = default(StringOffset),
-      VectorOffset subtypesOffset = default(VectorOffset)) {
-    builder.StartTable(26);
+      VectorOffset subtypesOffset = default(VectorOffset),
+      int picture_id = 0) {
+    builder.StartTable(27);
+    Card.AddPictureId(builder, picture_id);
     Card.AddSubtypes(builder, subtypesOffset);
     Card.AddDungeonRoom(builder, dungeon_roomOffset);
     Card.AddActions(builder, actionsOffset);
@@ -2054,7 +2057,7 @@ public struct Card : IFlatbufferObject
     return Card.EndCard(builder);
   }
 
-  public static void StartCard(FlatBufferBuilder builder) { builder.StartTable(26); }
+  public static void StartCard(FlatBufferBuilder builder) { builder.StartTable(27); }
   public static void AddId(FlatBufferBuilder builder, int id) { builder.AddInt(0, id, 0); }
   public static void AddSourceId(FlatBufferBuilder builder, int sourceId) { builder.AddInt(1, sourceId, 0); }
   public static void AddIsHidden(FlatBufferBuilder builder, bool isHidden) { builder.AddBool(2, isHidden, false); }
@@ -2101,6 +2104,7 @@ public struct Card : IFlatbufferObject
   public static VectorOffset CreateSubtypesVectorBlock(FlatBufferBuilder builder, ArraySegment<StringOffset> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
   public static VectorOffset CreateSubtypesVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<StringOffset>(dataPtr, sizeInBytes); return builder.EndVector(); }
   public static void StartSubtypesVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static void AddPictureId(FlatBufferBuilder builder, int pictureId) { builder.AddInt(26, pictureId, 0); }
   public static Offset<Haste.Protocol.Card> EndCard(FlatBufferBuilder builder) {
     int o = builder.EndTable();
     return new Offset<Haste.Protocol.Card>(o);
@@ -2170,6 +2174,7 @@ public struct Card : IFlatbufferObject
     _o.DungeonRoom = this.DungeonRoom;
     _o.Subtypes = new List<string>();
     for (var _j = 0; _j < this.SubtypesLength; ++_j) {_o.Subtypes.Add(this.Subtypes(_j));}
+    _o.PictureId = this.PictureId;
   }
   public static Offset<Haste.Protocol.Card> Pack(FlatBufferBuilder builder, CardT _o) {
     if (_o == null) return default(Offset<Haste.Protocol.Card>);
@@ -2227,7 +2232,8 @@ public struct Card : IFlatbufferObject
       _associations,
       _actions,
       _dungeon_room,
-      _subtypes);
+      _subtypes,
+      _o.PictureId);
   }
 }
 
@@ -2259,6 +2265,7 @@ public class CardT
   public List<Haste.Protocol.ActionT> Actions { get; set; }
   public string DungeonRoom { get; set; }
   public List<string> Subtypes { get; set; }
+  public int PictureId { get; set; }
 
   public CardT() {
     this.Id = 0;
@@ -2287,6 +2294,7 @@ public class CardT
     this.Actions = null;
     this.DungeonRoom = null;
     this.Subtypes = null;
+    this.PictureId = 0;
   }
 }
 
@@ -2322,6 +2330,7 @@ static public class CardVerify
       && verifier.VerifyVectorOfTables(tablePos, 50 /*Actions*/, Haste.Protocol.ActionVerify.Verify, false)
       && verifier.VerifyString(tablePos, 52 /*DungeonRoom*/, false)
       && verifier.VerifyVectorOfStrings(tablePos, 54 /*Subtypes*/, false)
+      && verifier.VerifyField(tablePos, 56 /*PictureId*/, 4 /*int*/, 4, false)
       && verifier.VerifyTableEnd(tablePos);
   }
 }

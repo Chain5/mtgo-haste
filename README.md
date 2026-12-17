@@ -74,7 +74,7 @@ the chat. Not there yet: a game with more than two players.
 
 The agent lets MTGO draw each card once, into `%LOCALAPPDATA%\Haste\cards`: 
 the player's deck when the game starts, the others when they are first seen; until then the
-client draws it as text. The folder is emptied when MTGO is updated. The
+client draws it as text. A card with no printed text, as most tokens, is drawn again with the text it has in the game. The folder is emptied when MTGO is updated. The
 images are Wizards' art: never commit or distribute them. The mana symbols are there too, in
 `symbols`.
 

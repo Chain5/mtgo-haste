@@ -38,14 +38,17 @@ internal static class CardImages
     private static readonly string Folder = Path.Combine(AgentLog.Folder, "cards");
     private static readonly HashSet<int> Requested = [];
     private static readonly HashSet<int> RequestedAvatars = [];
-    private static readonly Queue<int> Waiting = new();
+    private static readonly Queue<(int PictureId, int CatalogId, string? RulesText)> Waiting = new();
     // MTGO's own list of the pictures of the frames. Nothing else tells that one of them is still on its way.
     private static readonly FieldInfo? FramePicturesField =
         typeof(BitmapImageManager).GetField("m_bitmapcache", BindingFlags.Static | BindingFlags.NonPublic);
     private static bool _isDrawing;
 
     /// <summary>For a card the player can see. Returns at once; asking again costs nothing.</summary>
-    public static void Request(int catalogId)
+    public static void Request(int catalogId) => Request(catalogId, catalogId, rulesText: null);
+
+    /// <summary>For a card with another text than the printed one. The picture id tells this text from any other.</summary>
+    public static void Request(int pictureId, int catalogId, string? rulesText)
     {
         if (Requested.Count == 0)
         {
@@ -54,12 +57,12 @@ internal static class CardImages
             Requested.Add(CardBackId);
             if (!File.Exists(PathOf(CardBackId)))
             {
-                Waiting.Enqueue(CardBackId);
+                Waiting.Enqueue((CardBackId, CardBackId, null));
             }
         }
-        if (catalogId > 0 && Requested.Add(catalogId) && !File.Exists(PathOf(catalogId)))
+        if (catalogId > 0 && Requested.Add(pictureId) && !File.Exists(PathOf(pictureId)))
         {
-            Waiting.Enqueue(catalogId);
+            Waiting.Enqueue((pictureId, catalogId, rulesText));
             ResourcesOf(DefinitionOf(catalogId)).ForEach(resource => resource.Load(VisualResourcePriority.RequestedOffScreen));
         }
         if (!_isDrawing && Waiting.Count > 0)
@@ -142,11 +145,11 @@ internal static class CardImages
         _isDrawing = true;
         while (Waiting.Count > 0)
         {
-            int catalogId = Waiting.Dequeue();
+            (int pictureId, int catalogId, string? rulesText) = Waiting.Dequeue();
             try
             {
-                BitmapSource bitmapSource = catalogId == CardBackId ? DrawCardBack() : await DrawAsync(catalogId);
-                await Task.Run(() => Save(bitmapSource, PathOf(catalogId)));
+                BitmapSource bitmapSource = catalogId == CardBackId ? DrawCardBack() : await DrawAsync(catalogId, rulesText);
+                await Task.Run(() => Save(bitmapSource, PathOf(pictureId)));
             }
             catch (Exception exception)
             {
@@ -157,7 +160,7 @@ internal static class CardImages
         _isDrawing = false;
     }
 
-    private static async Task<BitmapSource> DrawAsync(int catalogId)
+    private static async Task<BitmapSource> DrawAsync(int catalogId, string? rulesText)
     {
         ICardDefinition cardDefinition = DefinitionOf(catalogId);
         List<IVisualResource> resources = ResourcesOf(cardDefinition);
@@ -178,7 +181,7 @@ internal static class CardImages
 
         // The game comes first: what MTGO and the player are doing now goes before the next card.
         await Dispatcher.Yield(DispatcherPriority.Background);
-        BitmapSource cardImage = Draw(cardDefinition);
+        BitmapSource cardImage = Draw(cardDefinition, rulesText);
 
         // MTGO downloads the frame of some cards only when it draws them, and meanwhile draws them without: then once more.
         var frameClock = Stopwatch.StartNew();
@@ -188,7 +191,7 @@ internal static class CardImages
                 throw new TimeoutException("MTGO did not download its frame");
             await Task.Delay(FramePollInterval);
             if (!IsDownloadingFrames())
-                cardImage = Draw(cardDefinition);
+                cardImage = Draw(cardDefinition, rulesText);
         }
         return cardImage;
     }
@@ -206,9 +209,11 @@ internal static class CardImages
         return pixel[3] == 0;
     }
 
-    private static BitmapSource Draw(ICardDefinition cardDefinition)
+    private static BitmapSource Draw(ICardDefinition cardDefinition, string? rulesText)
     {
-        using BaseCardViewModel baseCardViewModel = new(cardDefinition);
+        using BaseCardViewModel baseCardViewModel = rulesText is null
+            ? new BaseCardViewModel(cardDefinition)
+            : new RetextedCardViewModel(cardDefinition, rulesText);
         bool wasInstantRender = ArtInFrameToBrushConverter.InstantRender;
         ArtInFrameToBrushConverter.InstantRender = true;
         try
@@ -301,5 +306,17 @@ internal static class CardImages
             File.Delete(path);
         }
         File.WriteAllText(versionPath, version);
+    }
+
+    // What MTGO does with the text of a card in a game.
+    private sealed class RetextedCardViewModel : BaseCardViewModel
+    {
+        public RetextedCardViewModel(ICardDefinition cardDefinition, string rulesText)
+            : base(cardDefinition)
+        {
+            ProcessRules(rulesText);
+            ProcessReminderAndFlavorText(RulesText, cardDefinition.FlavorText);
+            UpdateStaticBackgroundKey(); // the frame of a token without a text has no box for it
+        }
     }
 }

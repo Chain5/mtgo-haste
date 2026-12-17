@@ -96,6 +96,7 @@ private:
     bool isOn(Haste::Protocol::MenuKind menuKind) const;
     void showInteraction();
     void showPictures();
+    godot::Ref<godot::Texture2D> pictureOf(const Haste::Protocol::CardT& card);
     void showSideboard();
     void updatePreview();
     // With the mana symbols in it, "{G}", as pictures.

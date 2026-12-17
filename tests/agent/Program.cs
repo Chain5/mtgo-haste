@@ -92,6 +92,21 @@ Check(gameReader.TableSequence == 2, "a card that changed makes older answers st
 FakeObject.Of(opponent)["Life"] = 16;
 Check(gameReader.ReadUpdate()!.Sequence == 3 && gameReader.TableSequence == 2, "a life total or a clock does not");
 
+// A token has its text only in the game.
+IGameCard clue = FakeCard(50, "Clue Token", localPlayer, CardZone.Battlefield);
+FakeObject.Of(clue)["Definition"] = Fake<ICardDefinition>(("Id", 136058));
+cards.Add(clue);
+CardT ReadClue() => new GameReader(game).ReadUpdate()!.Cards.Single(card => card.Id == 50);
+Check(ReadClue().PictureId == 0, "a card with no text at all has the usual picture");
+FakeObject.Of(clue)["RulesText"] = "{2}, Sacrifice this token: Draw a card.";
+int cluePictureId = ReadClue().PictureId;
+Check(cluePictureId < 0 && ReadClue().PictureId == cluePictureId, "a text that is not printed has its own picture, always the same");
+FakeObject.Of(clue)["RulesText"] = "Flying";
+Check(ReadClue().PictureId is < 0 and var otherPictureId && otherPictureId != cluePictureId, "and another text has another one");
+FakeObject.Of(clue)["Definition"] = Fake<ICardDefinition>(("Id", 136058), ("RulesText", "Flying"));
+Check(ReadClue().PictureId == 0, "a printed text is already in the usual picture");
+cards.Remove(clue);
+
 // Commands. MTGO's ExecuteAction is replaced by one that writes down what it was asked to send.
 List<string> sent = [];
 FakeObject.Of(game).Methods["ExecuteAction"] = arguments =>

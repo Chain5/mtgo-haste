@@ -2538,6 +2538,7 @@ struct CardT : public ::flatbuffers::NativeTable {
   std::vector<std::unique_ptr<Haste::Protocol::ActionT>> actions{};
   std::string dungeon_room{};
   std::vector<std::string> subtypes{};
+  int32_t picture_id = 0;
   CardT() = default;
   CardT(const CardT &o);
   CardT(CardT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2573,7 +2574,8 @@ struct Card FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_ASSOCIATIONS = 48,
     VT_ACTIONS = 50,
     VT_DUNGEON_ROOM = 52,
-    VT_SUBTYPES = 54
+    VT_SUBTYPES = 54,
+    VT_PICTURE_ID = 56
   };
   int32_t id() const {
     return GetField<int32_t>(VT_ID, 0);
@@ -2659,6 +2661,9 @@ struct Card FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *subtypes() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_SUBTYPES);
   }
+  int32_t picture_id() const {
+    return GetField<int32_t>(VT_PICTURE_ID, 0);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<int32_t>(verifier, VT_ID, 4) &&
@@ -2698,6 +2703,7 @@ struct Card FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_SUBTYPES) &&
            verifier.VerifyVector(subtypes()) &&
            verifier.VerifyVectorOfStrings(subtypes()) &&
+           VerifyField<int32_t>(verifier, VT_PICTURE_ID, 4) &&
            verifier.EndTable();
   }
   CardT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2787,6 +2793,9 @@ struct CardBuilder {
   void add_subtypes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> subtypes) {
     fbb_.AddOffset(Card::VT_SUBTYPES, subtypes);
   }
+  void add_picture_id(int32_t picture_id) {
+    fbb_.AddElement<int32_t>(Card::VT_PICTURE_ID, picture_id, 0);
+  }
   explicit CardBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2825,8 +2834,10 @@ inline ::flatbuffers::Offset<Card> CreateCard(
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Association>>> associations = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Action>>> actions = 0,
     ::flatbuffers::Offset<::flatbuffers::String> dungeon_room = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> subtypes = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> subtypes = 0,
+    int32_t picture_id = 0) {
   CardBuilder builder_(_fbb);
+  builder_.add_picture_id(picture_id);
   builder_.add_subtypes(subtypes);
   builder_.add_dungeon_room(dungeon_room);
   builder_.add_actions(actions);
@@ -2883,7 +2894,8 @@ inline ::flatbuffers::Offset<Card> CreateCardDirect(
     const std::vector<::flatbuffers::Offset<Haste::Protocol::Association>> *associations = nullptr,
     const std::vector<::flatbuffers::Offset<Haste::Protocol::Action>> *actions = nullptr,
     const char *dungeon_room = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *subtypes = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *subtypes = nullptr,
+    int32_t picture_id = 0) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto types__ = types ? _fbb.CreateString(types) : 0;
   auto counters__ = counters ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Counter>>(*counters) : 0;
@@ -2918,7 +2930,8 @@ inline ::flatbuffers::Offset<Card> CreateCardDirect(
       associations__,
       actions__,
       dungeon_room__,
-      subtypes__);
+      subtypes__,
+      picture_id);
 }
 
 ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &_fbb, const CardT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4839,7 +4852,8 @@ inline bool operator==(const CardT &lhs, const CardT &rhs) {
       (lhs.associations.size() == rhs.associations.size() && std::equal(lhs.associations.cbegin(), lhs.associations.cend(), rhs.associations.cbegin(), [](std::unique_ptr<Haste::Protocol::AssociationT> const &a, std::unique_ptr<Haste::Protocol::AssociationT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
       (lhs.actions.size() == rhs.actions.size() && std::equal(lhs.actions.cbegin(), lhs.actions.cend(), rhs.actions.cbegin(), [](std::unique_ptr<Haste::Protocol::ActionT> const &a, std::unique_ptr<Haste::Protocol::ActionT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
       (lhs.dungeon_room == rhs.dungeon_room) &&
-      (lhs.subtypes == rhs.subtypes);
+      (lhs.subtypes == rhs.subtypes) &&
+      (lhs.picture_id == rhs.picture_id);
 }
 
 inline bool operator!=(const CardT &lhs, const CardT &rhs) {
@@ -4870,7 +4884,8 @@ inline CardT::CardT(const CardT &o)
         loyalty(o.loyalty),
         attached_to_id(o.attached_to_id),
         dungeon_room(o.dungeon_room),
-        subtypes(o.subtypes) {
+        subtypes(o.subtypes),
+        picture_id(o.picture_id) {
   counters.reserve(o.counters.size());
   for (const auto &counters_ : o.counters) { counters.emplace_back((counters_) ? new Haste::Protocol::CounterT(*counters_) : nullptr); }
   associations.reserve(o.associations.size());
@@ -4906,6 +4921,7 @@ inline CardT &CardT::operator=(CardT o) FLATBUFFERS_NOEXCEPT {
   std::swap(actions, o.actions);
   std::swap(dungeon_room, o.dungeon_room);
   std::swap(subtypes, o.subtypes);
+  std::swap(picture_id, o.picture_id);
   return *this;
 }
 
@@ -4944,6 +4960,7 @@ inline void Card::UnPackTo(CardT *_o, const ::flatbuffers::resolver_function_t *
   { auto _e = actions(); if (_e) { _o->actions.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->actions[_i]) { _e->Get(_i)->UnPackTo(_o->actions[_i].get(), _resolver); } else { _o->actions[_i] = std::unique_ptr<Haste::Protocol::ActionT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->actions.resize(0); } }
   { auto _e = dungeon_room(); if (_e) _o->dungeon_room = _e->str(); }
   { auto _e = subtypes(); if (_e) { _o->subtypes.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { _o->subtypes[_i] = _e->Get(_i)->str(); } } else { _o->subtypes.resize(0); } }
+  { auto _e = picture_id(); _o->picture_id = _e; }
 }
 
 inline ::flatbuffers::Offset<Card> Card::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const CardT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4980,6 +4997,7 @@ inline ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &
   auto _actions = _o->actions.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Action>> (_o->actions.size(), [](size_t i, _VectorArgs *__va) { return CreateAction(*__va->__fbb, __va->__o->actions[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _dungeon_room = _o->dungeon_room.empty() ? 0 : _fbb.CreateString(_o->dungeon_room);
   auto _subtypes = _o->subtypes.size() ? _fbb.CreateVectorOfStrings(_o->subtypes) : 0;
+  auto _picture_id = _o->picture_id;
   return Haste::Protocol::CreateCard(
       _fbb,
       _id,
@@ -5007,7 +5025,8 @@ inline ::flatbuffers::Offset<Card> CreateCard(::flatbuffers::FlatBufferBuilder &
       _associations,
       _actions,
       _dungeon_room,
-      _subtypes);
+      _subtypes,
+      _picture_id);
 }
 
 

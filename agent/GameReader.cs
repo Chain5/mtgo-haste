@@ -34,6 +34,9 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
     /// </summary>
     public ulong TableSequence { get; private set; }
 
+    /// <summary>The text of each picture the cards have asked for, by CardT.PictureId.</summary>
+    public Dictionary<int, string> PictureTexts { get; } = [];
+
     /// <summary>The whole game as last read, for a client that connects now. The next update follows it.</summary>
     public UpdateT LastSnapshot() => new()
     {
@@ -221,6 +224,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         }
 
         card.CatalogId = gameCard.Definition?.Id ?? 0;
+        card.PictureId = PictureIdOf(gameCard);
         card.Name = gameCard.Name;
         card.Types = gameCard.Types.ToString();
         card.Subtypes = gameCard.Subtypes?.ToList() ?? [];
@@ -241,6 +245,32 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         card.DungeonRoom = DungeonRoomOf(gameCard);
         card.Actions = gameCard.Actions?.Select(ReadAction).ToList() ?? [];
         return card;
+    }
+
+    // Only for a card with nothing printed on it: the changes to the others are too many to draw.
+    private int PictureIdOf(IGameCard gameCard)
+    {
+        if (gameCard.Definition is null || gameCard.IsFaceDown || !string.IsNullOrWhiteSpace(gameCard.Definition.RulesText))
+            return 0;
+
+        // What was added in the game goes first, between the marks of MTGO for its color.
+        List<string> added = gameCard.AddedAbilities?
+            .Where(ability => ability.Value != MagicCardAbility.TokenThatDoesNotLookLikeOne && !string.IsNullOrWhiteSpace(ability.Name))
+            .Select(ability => ability.Name).ToList() ?? [];
+        string addedText = string.Join(", ", added).Replace("\r", "").Replace("\n", "@g\n@g");
+        string text = (added.Count > 0 ? $"@g{addedText}@g\n" : "") + gameCard.RulesText;
+        if (string.IsNullOrWhiteSpace(text))
+            return 0;
+
+        // FNV-1a, the same at every start, as the pictures stay on the disk. Negative: never a catalog id.
+        uint hash = 2166136261;
+        foreach (char letter in $"{gameCard.Definition.Id}:{text}")
+        {
+            hash = unchecked((hash ^ letter) * 16777619);
+        }
+        int pictureId = unchecked((int)(hash | 0x80000000));
+        PictureTexts[pictureId] = text;
+        return pictureId;
     }
 
     private ProtocolAction ReadAction(IGameAction gameAction, int index)

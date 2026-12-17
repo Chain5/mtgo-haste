@@ -197,6 +197,8 @@ internal sealed class GameSession(IGame _game)
             update.Cards.Select(card => card.CatalogId)
                 .Concat(update.Game?.Prompt?.Options.SelectMany(option => option.ChoiceCatalogIds) ?? [])
                 .ToList().ForEach(catalogId => AgentLog.Guard(() => CardImages.Request(catalogId)));
+            update.Cards.Where(card => card.PictureId != 0).ToList().ForEach(card => AgentLog.Guard(
+                () => CardImages.Request(card.PictureId, card.CatalogId, _gameReader.PictureTexts[card.PictureId])));
             foreach (IGamePlayer gamePlayer in _game.Players)
             {
                 AgentLog.Guard(() => CardImages.RequestAvatar(gamePlayer.User?.CurrentAvatar));

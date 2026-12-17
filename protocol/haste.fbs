@@ -170,6 +170,9 @@ table Card {
   actions: [Action];
   dungeon_room: string; // where its owner is, for a dungeon
   subtypes: [string]; // "Elf", "Forest"
+  // When not 0, the agent draws this very card, with the text it has in this game, in <picture_id>.png. Most tokens have
+  // none printed. Until it is there, and when 0, the picture is the one of the catalog_id.
+  picture_id: int;
 }
 
 // A line of the game's log, with MTGO's marks: "@P" before a player, "@[Shock@:1234,56:@]" for a card. Or of the chat, as written.

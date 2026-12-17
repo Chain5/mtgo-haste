@@ -791,9 +791,17 @@ void HasteTable::showPictures() {
         if (isBackUp) {
             cardView->setPicture(cardImages_.find(CardImages::CardBackId));
         } else if (card.catalog_id > 0) {
-            cardView->setPicture(cardImages_.find(card.catalog_id));
+            cardView->setPicture(pictureOf(card));
         }
     }
+}
+
+godot::Ref<godot::Texture2D> HasteTable::pictureOf(const protocol::CardT& card) {
+    godot::Ref<godot::Texture2D> picture;
+    if (card.picture_id != 0) {
+        picture = cardImages_.find(card.picture_id);
+    }
+    return picture.is_valid() ? picture : cardImages_.find(card.catalog_id);
 }
 
 void HasteTable::showSideboard() {
@@ -821,7 +829,7 @@ void HasteTable::updatePreview() {
     const std::int32_t catalogId = card != gameState_.cardsById().end() ? card->second.catalog_id : sideboardPanel_->hoveredCatalogId();
     godot::Ref<godot::Texture2D> picture;
     if (isShown && !isDragging() && catalogId > 0) {
-        picture = cardImages_.find(catalogId);
+        picture = card != gameState_.cardsById().end() ? pictureOf(card->second) : cardImages_.find(catalogId);
     }
     preview_->set_visible(picture.is_valid());
     if (picture.is_valid()) {

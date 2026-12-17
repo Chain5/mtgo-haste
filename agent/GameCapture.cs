@@ -152,6 +152,8 @@ public sealed class GameCapture(IGame _game)
         fields["catalogId"] = () => card.Definition?.Id;
         fields["name"] = () => card.Name;
         fields["types"] = () => card.Types.ToString();
+        fields["rulesText"] = () => card.RulesText;
+        fields["addedAbilities"] = () => card.AddedAbilities?.Select(ability => ability.Name).ToList();
         fields["power"] = () => card.Power;
         fields["toughness"] = () => card.Toughness;
         fields["damage"] = () => card.Damage;
