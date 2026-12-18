@@ -4,6 +4,8 @@
 #include <tlhelp32.h>
 
 #include <cstdio>
+#include <cwchar>
+#include <vector>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -115,6 +117,24 @@ void injectAgent(std::uint32_t processId, const std::filesystem::path& bootstrap
     if (launchResult != 0) {
         fail("Starting the agent", launchResult);
     }
+}
+
+std::vector<std::uint32_t> findProcesses(const std::wstring& executableName) {
+    const HANDLE snapshotHandle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshotHandle == INVALID_HANDLE_VALUE) {
+        fail("Listing the process", GetLastError());
+    }
+
+    const UniqueHandle snapshot(snapshotHandle);
+    std::vector<std::uint32_t> processIds;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof entry;
+    for (BOOL hasEntry = Process32FirstW(snapshot.get(), &entry); hasEntry; hasEntry = Process32NextW(snapshot.get(), &entry)) {
+        if (_wcsicmp(entry.szExeFile, executableName.c_str()) == 0) {
+            processIds.push_back(entry.th32ProcessID);
+        }
+    }
+    return processIds;
 }
 
 } // namespace haste

@@ -52,7 +52,7 @@ internal static class SideboardDeck
 
         // On a copy, as MTGO's own window does: the original stays what the server knows.
         IDeck deck = match.DeckForSideboarding.Clone();
-        Dictionary<int, int> wantedCounts = mainDeckIds.GroupBy(catalogId => catalogId).ToDictionary(same => same.Key, same => same.Count());
+        var wantedCounts = mainDeckIds.GroupBy(catalogId => catalogId).ToDictionary(same => same.Key, same => same.Count());
         Dictionary<int, int> mainCounts = CountsIn(deck, DeckRegion.MainDeck);
         foreach (int catalogId in mainCounts.Keys.Union(wantedCounts.Keys).ToList())
         {

@@ -176,7 +176,7 @@ internal static class CardImages
             throw new FileNotFoundException("MTGO has no art for it");
 
         // Decoded here, the art is in MTGO's cache when the controls ask for it, and they use it at once.
-        List<Uri> artFiles = resources.Select(resource => resource.View).Where(view => view.IsAbsoluteUri && view.IsFile).ToList();
+        var artFiles = resources.Select(resource => resource.View).Where(view => view.IsAbsoluteUri && view.IsFile).ToList();
         await Task.Run(() => artFiles.ForEach(view => ArtInFrameToBitmapConverter.Instance.GetOrCreateBitmapSource(view, isFoil: false)));
 
         // The game comes first: what MTGO and the player are doing now goes before the next card.

@@ -58,7 +58,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
             .ToDictionary(player => (int)player.Seat, player => (player, ToBytes(Player.Pack(_builder, player))));
         Dictionary<int, (CardT Card, byte[] Bytes)> cards = [];
         int nextRevealedId = -1;
-        List<IGameCard> gameCards = GameCapture.ReadCards(_game).ToList();
+        var gameCards = GameCapture.ReadCards(_game).ToList();
         _canSpellsCostLess = gameCards.Any(gameCard => gameCard.Zone?.CardZone == CardZone.Battlefield && !gameCard.IsFaceDown
             && ActionCosts.CanMakeOthersCheaper(gameCard));
         foreach (IGameCard gameCard in gameCards)

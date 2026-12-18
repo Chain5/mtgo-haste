@@ -72,8 +72,7 @@ internal sealed class GameSession(IGame _game)
             if (changed.PropertyName?.EndsWith("Preferences") == true)
                 OnEvent(changed.PropertyName);
         };
-        if (_game.GamePlayerYields is not null)
-            _game.GamePlayerYields.ValueChanged += (_, _) => OnEvent(nameof(_game.GamePlayerYields));
+        _game.GamePlayerYields?.ValueChanged += (_, _) => OnEvent(nameof(_game.GamePlayerYields));
         _game.GameActionPerformed += (_, _) => OnEvent(nameof(_game.GameActionPerformed));
         OnEvent("Started");
     }

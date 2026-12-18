@@ -48,7 +48,7 @@ public sealed class GameCapture(IGame _game)
             lines[key] = ToJson("card", DescribeCard(card));
         }
 
-        List<string> changes = lines
+        var changes = lines
             .Where(line => !_lastLines.TryGetValue(line.Key, out string? lastLine) || lastLine != line.Value)
             .Select(line => line.Value)
             .ToList();

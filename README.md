@@ -17,7 +17,7 @@ Our process:                             client (C++ core + Godot extension)
 | `bootstrap/` | Native DLL injected into MTGO; starts the agent in the CLR MTGO already runs |
 | `client/core/` | Frame reader and writer, game state, table layout, the choices of the player, replay. Pure C++, no Godot and no Win32 |
 | `client/godot/` | Godot extension and project |
-| `client/injector/` | `haste-inject.exe <pid>`, puts the bootstrap into MTGO |
+| `client/injector/` | `haste-inject.exe [pid]`, finds MTGO and puts the bootstrap into it |
 | `client/pipe/` | Reads and writes the agent's pipe (Windows only) |
 | `protocol/` | `haste.fbs`, the only definition of the messages, and the code generated from it |
 | `tests/` | Core tests, and C# frames read back by C++ |
@@ -43,8 +43,9 @@ godot --path client/godot/project -- --replay=/absolute/path/to/a/game.frames --
 
 ## Try it on Windows
 
-Copy `build/dist` to the Windows machine, start MTGO, then run `haste-inject.exe <MTGO process id>`. It prints
-`Agent started`, or the step that failed. The agent logs to `%LOCALAPPDATA%\Haste\agent.log`.
+Copy `build/dist` to the Windows machine, start MTGO, then run `haste-inject.exe`: it finds MTGO by itself. With more
+than one MTGO open it lists their process ids: pass one, `haste-inject.exe <process id>`. It prints `Agent started`, or the
+step that failed. The agent logs to `%LOCALAPPDATA%\Haste\agent.log`.
 
 Then start the client with the Godot executable for Windows (the standard version, not .NET): `Godot.exe --path client`.
 It connects by itself, before or after the agent starts.
