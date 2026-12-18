@@ -177,6 +177,43 @@ private:
     const std::unordered_map<std::int32_t, Cards>& attachments_;
 };
 
+// A blocker goes in front of the attacker it blocks. Several blockers share its place, side by side: the arrows to divide
+// the damage must stay visible on each of them.
+void lineUpBlockers(std::vector<CardPlacement>& placements, const GameState& gameState,
+                    const std::unordered_map<std::int32_t, Cards>& attachments, const Rect& field) {
+    std::map<std::int32_t, std::vector<CardPlacement*>> blockersByAttacker; // from left to right, as they are placed
+    for (CardPlacement& placement : placements) {
+        const protocol::CardT& card = gameState.cardsById().at(placement.cardId);
+        const auto blocked = std::ranges::find(card.associations, "BlockingTarget",
+                                               [](const auto& association) { return association->kind; });
+        if (card.is_blocking && blocked != card.associations.end()) {
+            blockersByAttacker[(*blocked)->target_id].push_back(&placement);
+        }
+    }
+
+    for (const auto& [attackerId, blockers] : blockersByAttacker) {
+        const auto attacker = std::ranges::find(placements, attackerId, &CardPlacement::cardId);
+        if (attacker == placements.end()) {
+            continue;
+        }
+        const float step = blockers.front()->width + Margin;
+        const float rowWidth = step * static_cast<float>(blockers.size() - 1);
+        // XXX: many blockers on one attacker can cover those of the next one; spread the attackers if it happens
+        const float firstX = std::max(field.x + step / 2,
+                                      std::min(attacker->x - rowWidth / 2, field.x + field.width - step / 2 - rowWidth));
+        for (std::size_t index = 0; index < blockers.size(); ++index) {
+            const float shift = firstX + static_cast<float>(index) * step - blockers[index]->x;
+            const std::int32_t blockerId = blockers[index]->cardId;
+            blockers[index]->x += shift;
+            if (const auto attached = attachments.find(blockerId); attached != attachments.end()) {
+                for (const protocol::CardT* attachment : attached->second) {
+                    std::ranges::find(placements, attachment->id, &CardPlacement::cardId)->x += shift;
+                }
+            }
+        }
+    }
+}
+
 // From the attack to the end of the combat. Before the first attacker it shows that this is the moment to attack.
 bool isCombat(const GameState& gameState) {
     using protocol::Phase;
@@ -310,6 +347,8 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
     placer.placeRow(opponent.creatures, row(rowHeight), layout.stepBar.y);
     placer.placeRow(local.creatures, row(layout.localField.y + zoneHeight), layout.localField.y);
     placer.placeRow(local.others, row(layout.localField.y + zoneHeight + rowHeight));
+    // After all the rows: the attacker may be in a row placed after its blockers
+    lineUpBlockers(layout.cards, gameState, attachments, inset(layout.localField));
 
     const float graveyardWidth = leftWidth * 0.58F; // the exile is seldom as full
     const float pileHeight = (height - 2 * panelHeight) / 2;

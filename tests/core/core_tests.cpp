@@ -847,6 +847,41 @@ void changesTheDeck() {
     CHECK(!sideboard.isOpen());
 }
 
+void linesUpTheBlockers() {
+    protocol::UpdateT update;
+    update.is_snapshot = true;
+    update.game = std::make_unique<protocol::GameInfoT>();
+    update.game->phase = protocol::Phase::DeclareBlockers;
+    const auto add = [&](std::int32_t id, std::uint8_t seat) -> protocol::CardT& {
+        update.cards.push_back(makeCard(id, 0, protocol::Zone::Battlefield));
+        update.cards.back()->controller_seat = seat;
+        update.cards.back()->types = "Creature";
+        update.cards.back()->name = "Bear " + std::to_string(id);
+        return *update.cards.back();
+    };
+    const auto block = [&](std::int32_t blockerId, std::int32_t attackerId) {
+        protocol::CardT& blocker = add(blockerId, 1);
+        blocker.is_blocking = true;
+        blocker.associations.push_back(std::make_unique<protocol::AssociationT>());
+        blocker.associations.back()->kind = "BlockingTarget";
+        blocker.associations.back()->target_id = attackerId;
+    };
+    for (std::int32_t id = 1; id <= 4; ++id) {
+        add(id, 1); // who does not block, on the left of the blockers
+    }
+    add(10, 2).is_attacking = true;
+    add(11, 2).is_attacking = true;
+    add(12, 2);
+    block(20, 11);
+    block(21, 10);
+    block(22, 10);
+    const haste::TableLayout layout = haste::layoutTable(stateOf(update), 1600, 900);
+    const auto x = [&](std::int32_t cardId) { return placementOf(layout, cardId).x; };
+    const float width = placementOf(layout, 10).width;
+    CHECK(std::abs(x(20) - x(11)) < 1);
+    CHECK(std::abs((x(21) + x(22)) / 2 - x(10)) < 1 && std::abs(x(21) - x(22)) >= width); // side by side
+}
+
 } // namespace
 
 int main(int argumentCount, char** arguments) {
@@ -883,6 +918,7 @@ int main(int argumentCount, char** arguments) {
         ordersTheHand();
         groupsLands();
         groupsCreatures();
+        linesUpTheBlockers();
     }
     std::puts("OK");
     return 0;
