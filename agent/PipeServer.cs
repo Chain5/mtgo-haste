@@ -18,6 +18,8 @@ internal static class PipeServer
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
     private static volatile BlockingCollection<byte[]>? _outgoingFrames;
 
+    public static bool HasClient => _outgoingFrames is not null;
+
     public static void Run()
     {
         while (true)

@@ -141,6 +141,10 @@ internal sealed class GameSession(IGame _game)
             _captureWriter = new StreamWriter(path + ".jsonl") { AutoFlush = true };
             _clock.Start();
             AgentLog.Write($"Following {path}");
+            // Only a game the player is in: MTGO also lists the open matches of others. Not a replay, not a game already over.
+            if (!_game.IsReplay && _game.GameState != WotC.MtGO.Client.Model.Play.GameState.Finished) {
+                AgentLog.Guard(ClientLauncher.StartIfMissing); // its own guard: a wrong path must not stop the rest
+            }
         }
         return _captureWriter is not null;
     }
