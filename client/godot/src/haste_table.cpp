@@ -218,6 +218,23 @@ void HasteTable::buildNodes() {
     shortcuts_->set_visible(false);
     add_child(shortcuts_);
 
+    icons_ = loadIcons();
+
+    fullScreenButton_ = memnew(godot::Button);
+    fullScreenButton_->set_focus_mode(FOCUS_NONE);
+    fullScreenButton_->set_flat(true);
+    fullScreenButton_->add_theme_constant_override("icon_max_width", 18); // as big as the cross beside it
+    fullScreenButton_->add_theme_color_override("icon_normal_color", Grey);
+    fullScreenButton_->add_theme_color_override("icon_hover_color", Accent);
+    fullScreenButton_->add_theme_color_override("icon_pressed_color", Accent);
+    fullScreenButton_->set_anchors_preset(PRESET_TOP_RIGHT);
+    fullScreenButton_->set_position({-76, 4});
+    fullScreenButton_->set_size({36, 32});
+    fullScreenButton_->set_z_index(3);
+    fullScreenButton_->connect("pressed", callable_mp(this, &HasteTable::onMenuPressed).bind(static_cast<int>(FullScreen)));
+    add_child(fullScreenButton_);
+    showWindowMode();
+
     godot::Button* closeButton = memnew(godot::Button);
     closeButton->set_text(godot::String::utf8("\u2715"));
     closeButton->set_tooltip_text("Close Haste. The game goes on in MTGO");
@@ -231,8 +248,6 @@ void HasteTable::buildNodes() {
     closeButton->set_z_index(3);
     closeButton->connect("pressed", callable_mp(this, &HasteTable::onMenuPressed).bind(static_cast<int>(Close)));
     add_child(closeButton);
-
-    icons_ = loadIcons();
 }
 
 void HasteTable::startReplay(const godot::String& path) {
@@ -599,6 +614,12 @@ void HasteTable::onMenuPressed(int id) {
     }
 }
 
+void HasteTable::showWindowMode() {
+    const bool isFullScreen = godot::DisplayServer::get_singleton()->window_get_mode() == godot::DisplayServer::WINDOW_MODE_FULLSCREEN;
+    fullScreenButton_->set_button_icon(icons_[static_cast<std::size_t>(isFullScreen ? Icon::Windowed : Icon::FullScreen)]);
+    fullScreenButton_->set_tooltip_text(isFullScreen ? "Leave the full screen (F11)" : "Full screen (F11)");
+}
+
 void HasteTable::toggleFullScreen() {
     godot::DisplayServer* displayServer = godot::DisplayServer::get_singleton();
     const bool isFullScreen = displayServer->window_get_mode() == godot::DisplayServer::WINDOW_MODE_FULLSCREEN;
@@ -929,6 +950,7 @@ void HasteTable::showOpenPile(int childIndex) {
 void HasteTable::_notification(int what) {
     if (what == NOTIFICATION_RESIZED && is_node_ready()) {
         hasChanged_ = true;
+        showWindowMode(); // F11, the menu or the button: the window changes size each time
     } else if (what == NOTIFICATION_MOUSE_EXIT) {
         mousePosition_ = {-1, -1};
         hoveredStepHalf_.reset();

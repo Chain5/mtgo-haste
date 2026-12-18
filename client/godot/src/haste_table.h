@@ -91,6 +91,8 @@ private:
     void openMenu(const godot::Vector2& position);
     void onMenuPressed(int id);
     void toggleFullScreen();
+    // Its button shows what a click does: leave the full screen, or go back to it.
+    void showWindowMode();
     bool isKeyHeld(godot::Key key) const;
     std::optional<StepHalf> stepHalfAt(const godot::Vector2& position) const;
     bool isOn(Haste::Protocol::MenuKind menuKind) const;
@@ -119,7 +121,7 @@ private:
     CardImages cardImages_;
     CardImages symbolImages_; // by TextPiece.symbolId
     CardImages avatarImages_; // by Player.avatar_id
-    std::array<godot::Ref<godot::Texture2D>, 6> icons_; // by Icon
+    std::array<godot::Ref<godot::Texture2D>, IconCount> icons_; // by Icon
     std::unordered_set<std::int32_t> playableCardIds_;
     std::optional<Drag> drag_;
     std::optional<CardPlacement> heldCard_; // where the player has put a card, until MTGO answers
@@ -135,6 +137,7 @@ private:
     godot::PopupMenu* menu_ = nullptr;
     godot::ConfirmationDialog* concedeDialog_ = nullptr;
     godot::Label* shortcuts_ = nullptr;
+    godot::Button* fullScreenButton_ = nullptr;
     std::optional<StepHalf> hoveredStepHalf_;
     godot::Vector2 mousePosition_ = {-1, -1};
     std::int32_t hoveredCardId_ = 0;
