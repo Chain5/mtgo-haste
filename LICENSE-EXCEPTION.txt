@@ -1,0 +1,16 @@
+mtgo-haste is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+version 3 as published by the Free Software Foundation (see LICENSE), with the following additional permission.
+
+Additional permission under GNU GPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it with Magic: The Gathering Online (MTGO) or
+any of its assemblies and libraries (or a modified version of them), containing parts covered by the terms of their own
+license, the licensors of this Program grant you additional permission to convey the resulting work. Corresponding
+Source for a non-source form of such a combination shall not include the source code of the parts of Magic: The
+Gathering Online used, which are not covered by this License.
+
+This permission covers only MTGO and its assemblies. It does not cover any other software that is not under a license
+compatible with the GNU General Public License version 3.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.

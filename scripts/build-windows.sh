@@ -27,6 +27,7 @@ dotnet build agent/Haste.Agent.csproj -c Release
 rm -rf build/dist
 mkdir -p build/dist
 cp build/windows-release/bootstrap/Haste.Bootstrap.dll build/windows-release/client/injector/haste-inject.exe build/dist/
+cp LICENSE LICENSE-EXCEPTION.txt build/dist/
 cp agent/bin/Release/net472/*.dll build/dist/
 # The client is the Godot project with our DLL in it, opened by the Godot executable of the Windows machine.
 cp -r client/godot/project build/dist/client

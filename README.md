@@ -96,3 +96,12 @@ Everything Haste writes is under `%LOCALAPPDATA%\Haste`:
 
 - the card images are Wizards of the Coast's artwork;
 - recordings contain the players' names (cards a player could not see are recorded without their names).
+
+## License
+
+Haste is free software, licensed under the [GNU General Public License version 3](LICENSE) (`GPL-3.0-only`), with an
+[additional permission](LICENSE-EXCEPTION.txt) that allows it to be combined with Magic: The Gathering Online and its
+assemblies, which are not free software.
+
+Magic: The Gathering Online, its assemblies, card images and artwork belong to Wizards of the Coast and are not covered by
+this license.
