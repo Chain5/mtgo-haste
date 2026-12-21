@@ -128,6 +128,9 @@ struct TableOptions {
     float rightShare = 0.16F;
 };
 
+// The zones shown in the "The Stack" window: the stack and the triggers waiting to go on it.
+bool isInStackWindow(Haste::Protocol::Zone zone);
+
 // The pile to show open, if any, and the row it is scrolled to; an empty one stays closed.
 // The hand follows handOrder (card ids); the cards that are not in it go last
 // The stack window goes where the player has put it, when they have, kept inside the table.

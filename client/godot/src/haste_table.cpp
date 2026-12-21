@@ -1028,7 +1028,6 @@ void HasteTable::showInteraction() {
         if (card.zone != protocol::Zone::Stack) {
             continue;
         }
-        marks_.try_emplace(cardId, Mark::Source);
         for (const auto& association : card.associations) {
             if (association->kind == "ActionTarget") {
                 marks_[association->target_id] = Mark::Target;
@@ -1224,8 +1223,10 @@ void HasteTable::syncCards() {
         cardView->setCard(card);
         cardView->setPlayable(playableCardIds_.contains(placement.cardId));
         // The stack follows its window at once, while it is dragged.
-        const bool isInstant = !areAnimationsOn_ || (stackDrag_ && card.zone == protocol::Zone::Stack);
-        cardView->setLayer(card.zone == protocol::Zone::Stack ? StackLayer + 1 : 0);
+        // Also the triggers waiting to go on the stack: they are in its window too.
+        const bool isInStack = isInStackWindow(card.zone);
+        const bool isInstant = !areAnimationsOn_ || (stackDrag_ && isInStack);
+        cardView->setLayer(isInStack ? StackLayer + 1 : 0);
         cardView->moveTo(heldCard_ && heldCard_->cardId == placement.cardId ? *heldCard_ : placement, isInstant);
         move_child(cardView, order++);
         nextViews.emplace(placement.cardId, cardView);
@@ -1856,8 +1857,8 @@ std::vector<Rect> HasteTable::promptButtonAreas(const std::vector<PromptButton>&
     for (std::size_t index = 0; index < areas.size(); ++index) {
         const float textWidth = font->get_string_size(toGodot(buttons[index].text), godot::HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x;
         areas[index].width = std::min(areas[index].width, std::max(MinWidth, textWidth + Padding));
-        areas[index].height -= 8; // smaller, and apart
-        areas[index].y += 4;
+        areas[index].height -= 4; // smaller, and apart
+        areas[index].y += 2;
     }
     return areas;
 }
@@ -1981,12 +1982,17 @@ void HasteTable::drawPrompt(const Rect& area) {
         drawGradient(*this, buttonArea, godot::Color(0.5F, 0.51F, 0.53F).lightened(shade), godot::Color(0.27F, 0.28F, 0.3F).lightened(shade));
         drawBox(*this, buttonArea, {0, 0, 0, 0}, 2, 1, buttons[index].isDefault ? Accent : godot::Color(0.12F, 0.12F, 0.13F));
         draw_line({buttonArea.x + 2, buttonArea.y + 1.5F}, {buttonArea.x + buttonArea.width - 2, buttonArea.y + 1.5F}, {1, 1, 1, 0.35F});
-        // A mode is a whole sentence: two small lines of it.
-        const bool isLong = buttons[index].text.size() > 22;
-        const int fontSize = isLong ? 11 : 14;
-        const float textHeight = font->get_height(fontSize) * (isLong ? 2.0F : 1.0F);
-        drawText(buttons[index].text, {buttonArea.x + 8, buttonArea.y + (buttonArea.height - textHeight) / 2, buttonArea.width - 16, 0},
-                 fontSize, isLong ? 2 : 1, White);
+        // The whole label on one line: smaller when it does not fit.
+        const godot::String label = toGodot(buttons[index].text);
+        const float room = buttonArea.width - 16;
+        int fontSize = 14;
+        // Let the font be smaller if it doesn't fit
+        while (fontSize > 9 && font->get_string_size(label, godot::HORIZONTAL_ALIGNMENT_LEFT, -1, fontSize).x > room) {
+            --fontSize;
+        }
+        const bool isTwoLines = font->get_string_size(label, godot::HORIZONTAL_ALIGNMENT_LEFT, -1, fontSize).x > room;
+        const float labelTop = buttonArea.y + (buttonArea.height - font->get_height(fontSize) * (isTwoLines ? 2.0F : 1.0F)) / 2;
+        drawText(buttons[index].text, {buttonArea.x + 8, labelTop, room, 0}, fontSize, 1, White);
     }
 }
 

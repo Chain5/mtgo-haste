@@ -177,6 +177,7 @@ void laysOutTheTable() {
     add(6, protocol::Zone::Revealed, 2, "Creature");
     add(7, protocol::Zone::Battlefield, 2, "Creature");
     add(8, protocol::Zone::Stack, 2, "Instant");
+    add(9, protocol::Zone::OpponentTriggers, 2, "Creature"); // a cascade waiting to go on the stack
     for (std::int32_t land = 100; land < 160; ++land) {
         add(land, protocol::Zone::Battlefield, 2, "Land").is_tapped = true;
     }
@@ -195,6 +196,8 @@ void laysOutTheTable() {
     }
     CHECK(haste::contains(layout.stackArea, placementOf(layout, 8).x, placementOf(layout, 8).y));
     CHECK(&placementOf(layout, 8) == &layout.cards[layout.firstStackCard]);
+    CHECK(haste::contains(layout.stackArea, placementOf(layout, 9).x, placementOf(layout, 9).y));
+    CHECK(haste::isInStackWindow(protocol::Zone::OpponentTriggers) && !haste::isInStackWindow(protocol::Zone::Battlefield));
 
     // The stack window stays where the player put it, inside the table.
     const haste::TableLayout moved = haste::layoutTable(stateOf(update), Width, Height, {}, 0, {}, haste::Rect{700, 300, 200, 260});

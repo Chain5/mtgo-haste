@@ -255,6 +255,10 @@ bool isCombat(const GameState& gameState) {
 
 } // namespace
 
+bool isInStackWindow(protocol::Zone zone) {
+    return zone == protocol::Zone::Stack || zone == protocol::Zone::LocalTriggers || zone == protocol::Zone::OpponentTriggers;
+}
+
 TableLayout layoutTable(const GameState& gameState, float width, float height, std::optional<Pile> openPile, int firstRow,
                         const std::vector<std::int32_t>& handOrder, std::optional<Rect> stackWindow, const TableOptions& options) {
     const float top = std::round(height * 0.028F); // under the title bar
@@ -317,6 +321,10 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
     for (const auto& [cardId, card] : cardsInOrder) {
         Side& controllerSide = card->controller_seat == localSeat ? local : opponent;
         Side& zoneSide = card->zone_seat == localSeat ? local : opponent;
+        if (isInStackWindow(card->zone)) { // the same rule as the drawing's, which puts them above the window
+            stack.push_back(card);
+            continue;
+        }
         switch (card->zone) {
         case protocol::Zone::Battlefield: {
             const auto host = cardsInOrder.find(card->attached_to_id);
@@ -346,11 +354,6 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
         case protocol::Zone::Exile:
         case protocol::Zone::OpponentExileCanBePlayed:
             zoneSide.pile(PileKind::Exile).push_back(card);
-            break;
-        case protocol::Zone::Stack:
-        case protocol::Zone::LocalTriggers:
-        case protocol::Zone::OpponentTriggers:
-            stack.push_back(card);
             break;
         case protocol::Zone::Library:
             shown.push_back(card);
@@ -500,9 +503,9 @@ std::int32_t cardAt(const TableLayout& tableLayout, float x, float y) {
 }
 
 std::vector<Rect> layoutButtons(const Rect& area, std::size_t count) {
-    constexpr float ButtonHeight = 40;
+    constexpr float ButtonHeight = 30;
     constexpr float Gap = 4;
-    constexpr float MaxAreaShare = 0.7F; // the rest is for the text of the prompt
+    constexpr float MaxAreaShare = 0.8F; // the rest is for the text of the prompt
 
     const auto rowsThatFit = std::max<std::size_t>(1, static_cast<std::size_t>(area.height * MaxAreaShare / (ButtonHeight + Gap)));
     const std::size_t columnCount = std::max<std::size_t>(1, (count + rowsThatFit - 1) / rowsThatFit);
