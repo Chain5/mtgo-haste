@@ -4,14 +4,18 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using Haste.Agent;
+using Haste.Agent.Actions;
+using Haste.Agent.Pipe;
+using Haste.Agent.Reading;
+using Haste.Agent.Sessions;
 using Haste.Protocol;
+using WotC.MTGO.Common;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Chat;
 using WotC.MtGO.Client.Model.Chat.ClientActions;
 using WotC.MtGO.Client.Model.Collection;
 using WotC.MtGO.Client.Model.Play;
 using WotC.MtGO.Client.Model.Play.Enums;
-using WotC.MTGO.Common;
 using MtgoCounter = WotC.MtGO.Client.Model.Play.Counter;
 
 // Tests GameCapture and GameReader against a fake game built from proxies over MTGO's own interfaces.

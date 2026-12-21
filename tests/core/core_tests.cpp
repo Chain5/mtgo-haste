@@ -13,17 +13,17 @@
 #include <string_view>
 #include <vector>
 
-#include "core/attack_all.h"
-#include "core/choice_list.h"
-#include "core/frame_reader.h"
-#include "core/frame_writer.h"
-#include "core/game_state.h"
-#include "core/interaction.h"
-#include "core/playable.h"
-#include "core/prompt_text.h"
-#include "core/replay.h"
-#include "core/sideboard.h"
-#include "core/table_layout.h"
+#include "core/game/attack_all.h"
+#include "core/game/game_state.h"
+#include "core/game/playable.h"
+#include "core/game/sideboard.h"
+#include "core/interaction/choice_list.h"
+#include "core/interaction/interaction.h"
+#include "core/interaction/prompt_text.h"
+#include "core/layout/table_layout.h"
+#include "core/stream/frame_reader.h"
+#include "core/stream/frame_writer.h"
+#include "core/stream/replay.h"
 
 namespace protocol = Haste::Protocol;
 

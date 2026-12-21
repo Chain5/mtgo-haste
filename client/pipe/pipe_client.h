@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 
-#include "core/inbox.h"
+#include "core/stream/inbox.h"
 
 namespace haste {
 

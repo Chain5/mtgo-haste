@@ -21,10 +21,10 @@ Haste process:                           client (C++ core + Godot extension)
 
 | Directory | Contents |
 |---|---|
-| `agent/` | The agent, C# on .NET Framework 4.7.2. Runs inside MTGO |
+| `agent/` | The agent, C# on .NET Framework 4.7.2. Runs inside MTGO. `Sessions/` follows games and sideboarding, `Reading/` turns them into protocol updates, `Actions/` performs the player's commands, `Pipe/` talks to the client, `Images/` renders card pictures |
 | `bootstrap/` | Native DLL injected into MTGO. Starts the agent in the CLR that MTGO already runs |
-| `client/core/` | Frame reader and writer, game state, table layout, player input, replays. Plain C++, no Godot or Win32 |
-| `client/godot/` | The Godot extension and project |
+| `client/core/` | Plain C++, no Godot or Win32: `stream/` (frames, replays), `game/` (game state and rules), `interaction/` (player input, prompt text), `layout/` (table layout) |
+| `client/godot/` | The Godot project, and the extension in `src/`: `table/` (the game table), `panels/`, `cards/` and `common/` (theme and drawing helpers) |
 | `client/injector/` | `haste-inject.exe`, which finds MTGO and injects the bootstrap |
 | `client/pipe/` | The client side of the pipe (Windows only) |
 | `protocol/` | `haste.fbs`, the message definitions, and the code generated from it |

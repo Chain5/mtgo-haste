@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <!-- The agent's own writer, compiled here because net472 does not run on Linux. -->
-    <Compile Include="../../agent/ProtocolWriter.cs" Link="ProtocolWriter.cs" />
+    <Compile Include="../../agent/Pipe/ProtocolWriter.cs" Link="ProtocolWriter.cs" />
     <Compile Include="../../protocol/generated/csharp/*.cs" LinkBase="Protocol" />
   </ItemGroup>
 

@@ -1,13 +1,13 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
-#include "card_view.h"
-#include "chat_panel.h"
-#include "choice_panel.h"
-#include "haste_table.h"
-#include "results_panel.h"
-#include "shortcut_bar.h"
-#include "sideboard_panel.h"
+#include "cards/card_view.h"
+#include "panels/chat_panel.h"
+#include "panels/choice_panel.h"
+#include "panels/results_panel.h"
+#include "panels/shortcut_bar.h"
+#include "panels/sideboard_panel.h"
+#include "table/haste_table.h"
 
 namespace {
 

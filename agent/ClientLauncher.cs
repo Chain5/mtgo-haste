@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using Haste.Agent.Pipe;
 
 namespace Haste.Agent;
 

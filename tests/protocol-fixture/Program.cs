@@ -1,5 +1,6 @@
 using System.IO;
 using Haste.Agent;
+using Haste.Agent.Pipe;
 using Haste.Protocol;
 
 // Writes the frames that readsFramesWrittenByCSharp in tests/core/core_tests.cpp expects.
