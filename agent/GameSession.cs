@@ -74,6 +74,8 @@ internal sealed class GameSession(IGame _game)
         };
         _game.GamePlayerYields?.ValueChanged += (_, _) => OnEvent(nameof(_game.GamePlayerYields));
         _game.GameActionPerformed += (_, _) => OnEvent(nameof(_game.GameActionPerformed));
+        // The end of the match comes after the end of its last game.
+        _game.Match?.MatchStatusChanged += (_, _) => OnEvent("MatchStatusChanged");
         OnEvent("Started");
     }
 
@@ -169,10 +171,10 @@ internal sealed class GameSession(IGame _game)
         });
 
         WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
-
-        if (_game.GameState == WotC.MtGO.Client.Model.Play.GameState.Finished)
-            Close();
     }
+
+    // Over, it stays open: its prompt still offers to draw a card or reveal the hand. The next game closes it.
+    private bool IsOver => _game.GameState == WotC.MtGO.Client.Model.Play.GameState.Finished;
 
     private void Publish(UpdateT update)
     {
@@ -184,8 +186,10 @@ internal sealed class GameSession(IGame _game)
             _frameWriter.Flush();
         });
 
-        if (_current is null || _current._isClosed)
+        if (_current is null || _current._isClosed || (_current != this && _current.IsOver && !IsOver))
         {
+            if (_current != this)
+                _current?.Close();
             _current = this;
             SendSnapshot(); // The update may not be the first of this game: the snapshot already includes it.
             AgentLog.Guard(RequestDeckImages);

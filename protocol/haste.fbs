@@ -113,6 +113,9 @@ table GameInfo {
   prompt: Prompt;
   menu: [MenuEntry];
   stops: [Stop];
+  match_id: int; // 0 for a replay
+  format_name: string; // "Pauper"
+  is_match_over: bool; // no game follows this one
 }
 
 table Mana { color: Color; amount: int; }
@@ -176,7 +179,7 @@ table Card {
 }
 
 // A line of the game's log, with MTGO's marks: "@P" before a player, "@[Shock@:1234,56:@]" for a card. Or of the chat, as written.
-table ChatLine { is_chat: bool; sender: string; text: string; }
+table ChatLine { is_chat: bool; sender: string; text: string; time: string; } // time as MTGO shows it, "10:08"
 
 // What changed, applied all together: the client never shows a half-made move. Each player and card here replaces
 // what was known about it, and a missing `game` means it did not change.

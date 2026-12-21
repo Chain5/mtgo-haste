@@ -7,6 +7,8 @@
 #include <godot_cpp/classes/style_box_flat.hpp>
 #include <godot_cpp/classes/v_box_container.hpp>
 
+#include "theme.h"
+
 namespace haste {
 
 namespace {
@@ -20,8 +22,8 @@ const godot::Vector2i PictureSize(220, 302);
 void ChoicePanel::_ready() {
     godot::Ref<godot::StyleBoxFlat> background;
     background.instantiate();
-    background->set_bg_color({0.06F, 0.07F, 0.09F, 0.97F});
-    background->set_border_color({0.45F, 0.85F, 0.95F, 0.5F});
+    background->set_bg_color(theme::Overlay);
+    background->set_border_color({0.5F, 0.52F, 0.56F});
     background->set_border_width_all(1);
     background->set_corner_radius_all(8);
     background->set_content_margin_all(16);

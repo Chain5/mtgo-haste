@@ -7,6 +7,8 @@
 #include <godot_cpp/classes/time.hpp>
 #include <string>
 
+#include "theme.h"
+
 namespace haste {
 
 namespace {
@@ -16,9 +18,9 @@ constexpr float HoverSpeed = 20;
 constexpr float HoverScale = 1.1F;
 constexpr float RightAngle = 1.5707963F;
 constexpr float CornerRadius = 3; // hundredths of the card's height, as in the pictures
-const godot::Color White(0.95F, 0.95F, 0.95F);
-const godot::Color Grey(0.72F, 0.74F, 0.78F);
-const godot::Color ChosenTarget(0.4F, 0.95F, 0.45F);
+using theme::ChosenTarget;
+using theme::Grey;
+using theme::White;
 const godot::Color DamageColor(1, 0.3F, 0.26F);
 const godot::Color BadgeColor(0.05F, 0.05F, 0.07F, 0.88F);
 
@@ -67,6 +69,7 @@ void drawDamage(godot::CanvasItem& canvas, const godot::Ref<godot::Font>& font, 
 void CardView::setCard(const Haste::Protocol::CardT& card) {
     card_ = card;
     set_mouse_filter(MOUSE_FILTER_IGNORE);
+    set_texture_repeat(TEXTURE_REPEAT_DISABLED); // the table repeats its stone, not the cards
     queue_redraw();
 }
 
@@ -108,15 +111,36 @@ void CardView::setDamage(const std::optional<Interaction::Damage>& damage) {
     }
 }
 
+void CardView::setMarked(Mark mark) {
+    if (mark != mark_) {
+        mark_ = mark;
+        queue_redraw();
+    }
+}
+
+godot::Vector2 CardView::shownSize() const {
+    return {get_size().x, get_size().y * shownShare_};
+}
+
 void CardView::setHovered(bool isHovered) {
     isHovered_ = isHovered;
-    set_z_index(isHovered ? 1 : 0);
+    set_z_index(layer_ + (isHovered ? 1 : 0));
     set_process(true);
 }
 
-void CardView::moveTo(const CardPlacement& placement) {
+void CardView::setLayer(int layer) {
+    layer_ = layer;
+    set_z_index(layer_ + (isHovered_ ? 1 : 0));
+}
+
+void CardView::moveTo(const CardPlacement& placement, bool isInstant) {
+    const float shownShare = placement.visibleHeight > 0 ? placement.visibleHeight / placement.height : 1;
+    if (shownShare != shownShare_) {
+        shownShare_ = shownShare;
+        queue_redraw();
+    }
     targetPose_ = {{placement.x, placement.y}, {placement.width, placement.height}, placement.isTapped ? RightAngle : 0};
-    if (!hasPose_) {
+    if (!hasPose_ || isInstant) {
         pose_ = targetPose_;
         hasPose_ = true;
         applyPose();
@@ -186,6 +210,9 @@ void CardView::drawPicture() {
         draw_set_transform({0, size.y}, -RightAngle);
         draw_texture_rect(picture_, {{0, 0}, {size.y, size.x}}, false);
         draw_set_transform({0, 0});
+    } else if (shownShare_ < 1) {
+        const godot::Vector2 pictureSize = picture_->get_size();
+        draw_texture_rect_region(picture_, {{0, 0}, shownSize()}, {{0, 0}, {pictureSize.x, pictureSize.y * shownShare_}});
     } else {
         draw_texture_rect(picture_, {{0, 0}, size}, false);
     }
@@ -200,7 +227,7 @@ void CardView::drawAsText() {
     face->set_corner_radius_all(static_cast<int>(CornerRadius * unit));
     face->set_border_width_all(static_cast<int>(std::max(1.0F, 1.5F * unit)));
     face->set_border_color({0.06F, 0.06F, 0.08F});
-    draw_style_box(face, {{0, 0}, size});
+    draw_style_box(face, {{0, 0}, shownSize()});
     if (!card_.is_hidden) {
         write(card_.name, 12, 8, godot::HORIZONTAL_ALIGNMENT_LEFT, White);
         write(card_.types, 60, 6, godot::HORIZONTAL_ALIGNMENT_LEFT, Grey);
@@ -212,7 +239,18 @@ void CardView::drawState() {
     const godot::Vector2 size = get_size();
     const float unit = size.y / 100;
     if (isWaiting_) {
-        drawBox({{0, 0}, size}, {1, 1, 1, 0.25F}, CornerRadius);
+        drawBox({{0, 0}, shownSize()}, {1, 1, 1, 0.25F}, CornerRadius);
+    }
+    if (shownShare_ < 1) { // a name in a pile: only whether it can be chosen or used
+        if (isChosenTarget_ || isLegalTarget_ || isPlayable_) {
+            godot::Ref<godot::StyleBoxFlat> outline;
+            outline.instantiate();
+            outline->set_draw_center(false);
+            outline->set_border_color(isChosenTarget_ ? ChosenTarget : isLegalTarget_ ? theme::LegalTarget : godot::Color(0.88F, 0.94F, 1));
+            outline->set_border_width_all(2);
+            draw_style_box(outline, {{0, 0}, shownSize()});
+        }
+        return;
     }
     if (card_.is_hidden) {
         return;
@@ -240,8 +278,9 @@ void CardView::drawState() {
     const bool isCreature = card_.types.find("Creature") != std::string::npos;
     const bool isOnBattlefield = card_.zone == Haste::Protocol::Zone::Battlefield;
     if ((isCreature || card_.loyalty > 0) && (isOnBattlefield || picture_.is_null())) {
-        const godot::Color color = card_.damage > 0 ? godot::Color(1, 0.5F, 0.45F) : White;
-        drawBox({{size.x - 34 * unit, size.y - 16 * unit}, {34 * unit, 16 * unit}}, BadgeColor, CornerRadius);
+        // MTGO's box: black on light, red when it is hurt.
+        const godot::Color color = card_.damage > 0 ? godot::Color(0.8F, 0.1F, 0.08F) : godot::Color(0.05F, 0.05F, 0.05F);
+        drawBox({{size.x - 34 * unit, size.y - 16 * unit}, {34 * unit, 16 * unit}}, {0.91F, 0.91F, 0.9F, 0.95F}, CornerRadius);
         write(isCreature ? std::to_string(card_.power) + "/" + std::to_string(card_.toughness - card_.damage)
                          : std::to_string(card_.loyalty),
               96, 12, godot::HORIZONTAL_ALIGNMENT_RIGHT, color);
@@ -258,17 +297,40 @@ void CardView::drawState() {
         draw_set_transform({0, 0});
     }
 
+    if (mark_ != Mark::None) { // upright, as MTGO's, also on a tapped card
+        const float uprightHeight = targetPose_.angle != 0 ? size.x : size.y;
+        draw_set_transform(size / 2, -targetPose_.angle);
+        drawMark(*this, mark_, {0, -uprightHeight / 2 + uprightHeight * 0.02F}, size.x * 0.46F);
+        draw_set_transform({0, 0});
+    }
     if (isChosenTarget_) {
         drawOutline(ChosenTarget, 4);
     } else if (isLegalTarget_ || damage_) {
-        drawOutline({1, 0.75F, 0.25F}, 3);
+        drawOutline(theme::LegalTarget, 3);
     } else if (card_.is_attacking || card_.is_blocking) {
-        drawOutline({0.95F, 0.35F, 0.3F}, 2);
+        drawGlow({0.95F, 0.08F, 0.06F}); // MTGO's red
     } else if (isPlayable_) {
-        drawOutline({0.45F, 0.85F, 0.95F}, 2);
+        drawOutline({0.88F, 0.94F, 1}, 2.5F); // MTGO's light frame
     }
 }
 
+// A thick frame, and its light fading outside the card.
+void CardView::drawGlow(const godot::Color& color) {
+    const float unit = get_size().y / 100;
+    for (int ring = 3; ring >= 1; --ring) {
+        godot::Ref<godot::StyleBoxFlat> glow;
+        glow.instantiate();
+        glow->set_draw_center(false);
+        glow->set_border_color({color.r, color.g, color.b, 0.22F});
+        glow->set_border_width_all(static_cast<int>(std::max(1.0F, 1.5F * unit)));
+        glow->set_expand_margin_all(static_cast<float>(ring) * 1.5F * unit);
+        glow->set_corner_radius_all(static_cast<int>((CornerRadius + static_cast<float>(ring)) * unit));
+        draw_style_box(glow, {{0, 0}, get_size()});
+    }
+    drawOutline(color, 3);
+}
+
+// A blue arrowhead with a sight in it, over the top of the card.
 // Greyed out, with waves that start from the center and fade before the edge.
 void CardView::drawSummoningSickness() {
     constexpr int WaveCount = 3;
