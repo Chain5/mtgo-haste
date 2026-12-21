@@ -176,6 +176,7 @@ void laysOutTheTable() {
     add(5, protocol::Zone::Library, 2, "Land");
     add(6, protocol::Zone::Revealed, 2, "Creature");
     add(7, protocol::Zone::Battlefield, 2, "Creature");
+    add(8, protocol::Zone::Stack, 2, "Instant");
     for (std::int32_t land = 100; land < 160; ++land) {
         add(land, protocol::Zone::Battlefield, 2, "Land").is_tapped = true;
     }
@@ -190,8 +191,17 @@ void laysOutTheTable() {
         const float halfHeight = (placement.isTapped ? placement.width : placement.height) / 2;
         CHECK(placement.x - halfWidth >= 0 && placement.x + halfWidth <= Width);
         CHECK(placement.y - halfHeight >= 0 && placement.y + halfHeight <= Height);
-        CHECK(placement.x + halfWidth <= layout.stackArea.x); // sixty lands do not cover the stack
+        CHECK(placement.x + halfWidth <= layout.chatArea.x && placement.y - halfHeight >= layout.titleBar.height);
     }
+    CHECK(haste::contains(layout.stackArea, placementOf(layout, 8).x, placementOf(layout, 8).y));
+    CHECK(&placementOf(layout, 8) == &layout.cards[layout.firstStackCard]);
+
+    // The stack window stays where the player put it, inside the table.
+    const haste::TableLayout moved = haste::layoutTable(stateOf(update), Width, Height, {}, 0, {}, haste::Rect{700, 300, 200, 260});
+    CHECK(moved.stackArea.x == 700 && moved.stackArea.y == 300 && moved.stackArea.height == 260);
+    CHECK(haste::contains(moved.stackArea, placementOf(moved, 8).x, placementOf(moved, 8).y));
+    const haste::TableLayout outside = haste::layoutTable(stateOf(update), Width, Height, {}, 0, {}, haste::Rect{5000, -50, 200, 260});
+    CHECK(outside.stackArea.x + outside.stackArea.width <= Width && outside.stackArea.y >= outside.titleBar.height);
     CHECK(std::ranges::find(layout.piles, haste::Pile{2, haste::PileKind::Revealed}, &haste::PilePlace::pile)->cardCount == 1);
     CHECK(placementOf(layout, 1).y < placementOf(layout, 2).y); // the opponent is above
     CHECK(placementOf(layout, 2).y < placementOf(layout, 100).y); // creatures are in front of lands
@@ -199,12 +209,13 @@ void laysOutTheTable() {
     CHECK(&placementOf(layout, 3) < &placementOf(layout, 2)); // the aura is drawn behind its creature
     CHECK(placementOf(layout, 3).x == placementOf(layout, 2).x);
 
-    // The steps are between the two battlefields, and every card is on its own side.
+    // The steps are under the two battlefields, and every card is on its own side.
     const auto bottomOf = [&](const haste::TableLayout& table, std::int32_t cardId) {
         return placementOf(table, cardId).y + placementOf(table, cardId).height / 2;
     };
-    CHECK(bottomOf(layout, 1) <= layout.stepBar.y && bottomOf(layout, 2) >= layout.localField.y && layout.redZone.height == 0);
-    CHECK(haste::layoutSteps(layout.stepBar).back().x < layout.stackArea.x);
+    CHECK(bottomOf(layout, 1) <= layout.localField.y && placementOf(layout, 2).y - placementOf(layout, 2).height / 2 >= layout.localField.y);
+    CHECK(bottomOf(layout, 100) <= layout.stepBar.y && layout.stepBar.y + layout.stepBar.height <= placementOf(layout, 4).y);
+    CHECK(layout.redZone.height == 0 && layout.stepBar.x + layout.stepBar.width <= layout.chatArea.x);
 
     // In combat the attacker enters the red zone, the others stay out of it.
     update.game = std::make_unique<protocol::GameInfoT>();
@@ -216,6 +227,17 @@ void laysOutTheTable() {
     const float zoneBottom = combat.redZone.y + combat.redZone.height;
     CHECK(topOf(2) < zoneBottom && topOf(2) >= combat.localField.y && topOf(7) >= zoneBottom);
     CHECK(bottomOf(combat, 1) <= combat.redZone.y);
+
+    // The settings: a red zone also out of combat, no step bar.
+    update.cards[1]->is_attacking = false;
+    const haste::TableLayout chosen = haste::layoutTable(stateOf(update), Width, Height, {}, 0, {}, {}, {true, false});
+    CHECK(chosen.redZone.height > 0 && chosen.stepBar.height == 0);
+    // Wider columns narrow the battlefields; too far, they stop.
+    haste::TableOptions wide;
+    wide.leftShare = 0.2F;
+    wide.rightShare = 0.9F;
+    const haste::TableLayout widened = haste::layoutTable(stateOf(update), Width, Height, {}, 0, {}, {}, wide);
+    CHECK(widened.localField.x == Width * 0.2F && widened.chatArea.x >= Width * (1 - haste::MaxRightShare));
 }
 
 void opensAPile() {
@@ -241,13 +263,38 @@ void opensAPile() {
     }
     CHECK(!haste::layoutTable(gameState, 1600, 900, haste::Pile{2, haste::PileKind::Exile}).openPile); // an empty one
 
+    // The opponent's graveyard shows only its newest card.
     const haste::TableLayout closed = haste::layoutTable(gameState, 1600, 900);
-    CHECK(closed.cards.size() > 4 && closed.cards.size() < 60 && closed.cards.back().cardId == 60); // the newest ones
-    const haste::Rect& pileArea = std::ranges::find(closed.piles, graveyard, &haste::PilePlace::pile)->fan;
-    for (const haste::CardPlacement& placement : closed.cards) {
-        CHECK(haste::contains(pileArea, placement.x, placement.y - placement.height / 2));
-        CHECK(placement.y + placement.height / 2 <= pileArea.y + pileArea.height + 0.1F);
+    const haste::PilePlace& theirs = *std::ranges::find(closed.piles, graveyard, &haste::PilePlace::pile);
+    CHECK(closed.cards.size() == 1 && closed.cards.back().cardId == 60 && theirs.shownCount == 1 && theirs.cardCount == 60);
+    CHECK(haste::contains(theirs.fan, closed.cards.back().x, closed.cards.back().y - closed.cards.back().height / 2));
+
+    // Ours is a list of names, the newest last.
+    protocol::UpdateT ours;
+    ours.is_snapshot = true;
+    for (std::int32_t id = 1; id <= 60; ++id) {
+        ours.cards.push_back(makeCard(id, 0, protocol::Zone::Graveyard));
+        ours.cards.back()->zone_seat = 1;
     }
+    const haste::TableLayout listed = haste::layoutTable(stateOf(ours), 1600, 900);
+    const haste::PilePlace& list = *std::ranges::find(listed.piles, haste::Pile{1}, &haste::PilePlace::pile);
+    CHECK(listed.cards.size() > 3 && listed.cards.size() < 60 && listed.cards.back().cardId == 60 && list.shownCount == listed.cards.size());
+    for (const haste::CardPlacement& placement : listed.cards) {
+        const float top = placement.y - placement.height / 2;
+        CHECK(haste::contains(list.fan, placement.x, top));
+        CHECK(placement.visibleHeight > 0 && top + placement.visibleHeight <= list.fan.y + list.fan.height + 0.1F); // cut at its bottom
+    }
+
+    // Every graveyard has cards of the same size, also when the column is wide: then they go in columns.
+    for (std::int32_t id = 61; id <= 62; ++id) {
+        ours.cards.push_back(makeCard(id, 0, protocol::Zone::Graveyard));
+        ours.cards.back()->zone_seat = 2;
+    }
+    haste::TableOptions wide;
+    wide.leftShare = haste::MaxLeftShare;
+    const haste::TableLayout both = haste::layoutTable(stateOf(ours), 1600, 900, {}, 0, {}, {}, wide);
+    CHECK(std::ranges::all_of(both.cards, [&](const haste::CardPlacement& placement) { return placement.width == both.cards[0].width; }));
+    CHECK(std::ranges::adjacent_find(both.cards, std::ranges::not_equal_to{}, &haste::CardPlacement::x) != both.cards.end());
 }
 
 // One card with one action, and a prompt with OK.
@@ -643,6 +690,9 @@ void keepsThePreviewInTheWindow() {
             CHECK(!haste::contains(preview, placement.x, placement.y));
         }
     }
+    // Over a card of the hand, it stays above it.
+    const haste::Rect above = haste::layoutPreview({1, 30, 800, 100, 140}, 0.73F, 1600, 900, 0.85F, true);
+    CHECK(above.x >= 0 && above.y >= 0 && above.y + above.height <= 800 - 70 && above.height > 0);
 }
 
 // Read back by tests/agent.
@@ -763,6 +813,28 @@ void ordersTheHand() {
     const haste::TableLayout layout = haste::layoutTable(stateOf(update), 1600, 900, {}, 0, {12, 10});
     CHECK(placementOf(layout, 12).x < placementOf(layout, 10).x);
     CHECK(placementOf(layout, 10).x < placementOf(layout, 11).x); // just drawn: last
+}
+
+// An aura on a land of the opponent's first row stays on the battlefield, under the title bar.
+void keepsAurasInTheRow() {
+    protocol::UpdateT update;
+    update.is_snapshot = true;
+    update.cards.push_back(makeCard(1, 0, protocol::Zone::Battlefield));
+    update.cards.back()->controller_seat = 2;
+    update.cards.back()->types = "Land";
+    for (std::int32_t id = 2; id <= 3; ++id) {
+        update.cards.push_back(makeCard(id, 0, protocol::Zone::Battlefield));
+        update.cards.back()->controller_seat = 2;
+        update.cards.back()->types = "Enchantment, Aura";
+        update.cards.back()->attached_to_id = 1;
+    }
+    const haste::TableLayout layout = haste::layoutTable(stateOf(update), 1600, 900);
+    for (const std::int32_t cardId : {1, 2, 3}) {
+        const haste::CardPlacement& placement = placementOf(layout, cardId);
+        CHECK(placement.y - placement.height / 2 >= layout.opponentField.y);
+        CHECK(placement.y + placement.height / 2 <= layout.localField.y);
+    }
+    CHECK(placementOf(layout, 2).y < placementOf(layout, 1).y && placementOf(layout, 3).y < placementOf(layout, 1).y);
 }
 
 void groupsLands() {
@@ -917,6 +989,7 @@ int main(int argumentCount, char** arguments) {
         changesTheDeck();
         ordersTheHand();
         groupsLands();
+        keepsAurasInTheRow();
         groupsCreatures();
         linesUpTheBlockers();
     }

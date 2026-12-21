@@ -7,6 +7,8 @@
 #include <godot_cpp/classes/v_box_container.hpp>
 #include <godot_cpp/classes/v_scroll_bar.hpp>
 
+#include "theme.h"
+
 namespace haste {
 
 namespace {
@@ -14,10 +16,10 @@ namespace {
 constexpr int FontSize = 16;
 constexpr int LowTimeSeconds = 30;
 const godot::Vector2i PictureSize(132, 181);
-const godot::Color White(0.95F, 0.95F, 0.95F);
-const godot::Color Grey(0.65F, 0.68F, 0.72F);
-const godot::Color Accent(0.45F, 0.85F, 0.95F);
-const godot::Color Warning(1, 0.75F, 0.25F);
+using theme::Accent;
+using theme::Grey;
+using theme::White;
+const godot::Color& Warning = theme::LegalTarget;
 
 godot::Label* addLabel(godot::Node& parent, int fontSize, const godot::Color& color) {
     godot::Label* label = memnew(godot::Label);
@@ -42,7 +44,7 @@ godot::Button* addButton(godot::Node& parent, const godot::String& text) {
 void SideboardPanel::_ready() {
     godot::Ref<godot::StyleBoxFlat> background;
     background.instantiate();
-    background->set_bg_color({0.06F, 0.07F, 0.09F});
+    background->set_bg_color(theme::Black);
     background->set_content_margin_all(16);
     add_theme_stylebox_override("panel", background);
 
@@ -91,7 +93,7 @@ void SideboardPanel::_ready() {
     submitButton_ = addButton(*footer, "Submit the deck");
     godot::Ref<godot::StyleBoxFlat> submitBackground;
     submitBackground.instantiate();
-    submitBackground->set_bg_color({0.15F, 0.4F, 0.48F});
+    submitBackground->set_bg_color(theme::BadgeBottom);
     submitBackground->set_corner_radius_all(4);
     submitButton_->add_theme_stylebox_override("normal", submitBackground);
     submitButton_->connect("pressed", callable_mp(this, &SideboardPanel::onSubmitPressed));

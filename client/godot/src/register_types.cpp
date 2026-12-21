@@ -5,6 +5,8 @@
 #include "chat_panel.h"
 #include "choice_panel.h"
 #include "haste_table.h"
+#include "results_panel.h"
+#include "shortcut_bar.h"
 #include "sideboard_panel.h"
 
 namespace {
@@ -15,6 +17,8 @@ void initialize(godot::ModuleInitializationLevel level) {
         GDREGISTER_INTERNAL_CLASS(haste::ChatPanel);
         GDREGISTER_INTERNAL_CLASS(haste::ChoicePanel);
         GDREGISTER_INTERNAL_CLASS(haste::SideboardPanel);
+        GDREGISTER_INTERNAL_CLASS(haste::ResultsPanel);
+        GDREGISTER_INTERNAL_CLASS(haste::ShortcutBar);
         GDREGISTER_CLASS(haste::HasteTable);
     }
 }

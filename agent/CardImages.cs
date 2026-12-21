@@ -54,6 +54,7 @@ internal static class CardImages
         {
             PrepareFolder();
             _ = DrawSymbolsAsync();
+            AgentLog.Guard(CopyBackgrounds);
             Requested.Add(CardBackId);
             if (!File.Exists(PathOf(CardBackId)))
             {
@@ -125,6 +126,26 @@ internal static class CardImages
         catch (Exception exception)
         {
             AgentLog.Write($"No avatar {Path.GetFileName(path)}: {exception}");
+        }
+    }
+
+    // MTGO's own stone of the battlefield and of the combat, in the folder "backgrounds": Haste does not ship them.
+    private static void CopyBackgrounds()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(Folder, "backgrounds")).FullName;
+        foreach ((string name, string uri) in new[]
+                 {
+                     ("field.png", "pack://application:,,,/ThemeResources;component/gideonjura/images/playmat.png"),
+                     ("field_active.png", "pack://application:,,,/ThemeResources;component/gideonjura/images/playmat_alt.png"),
+                     ("combat.png", "pack://application:,,,/DuelScene;component/imagefiles/backgrounds/combat.png"),
+                 })
+        {
+            string path = Path.Combine(folder, name);
+            if (File.Exists(path))
+                continue;
+            using Stream source = Application.GetResourceStream(new Uri(uri)).Stream;
+            using FileStream target = File.Create(path);
+            source.CopyTo(target);
         }
     }
 

@@ -1,97 +1,188 @@
 #include "chat_panel.h"
 
+#include <godot_cpp/classes/button.hpp>
+#include <godot_cpp/classes/color_rect.hpp>
+#include <godot_cpp/classes/v_scroll_bar.hpp>
+#include <godot_cpp/classes/font_variation.hpp>
+#include <godot_cpp/classes/h_box_container.hpp>
+#include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/style_box_flat.hpp>
-#include <godot_cpp/classes/tab_bar.hpp>
 #include <godot_cpp/classes/v_box_container.hpp>
 
 #include "core/prompt_text.h"
+#include "icons.h"
+#include "theme.h"
 
 namespace haste {
 
 namespace {
 
-constexpr int FontSize = 13;
-constexpr int ChatTab = 1;
-const godot::Color PlainText(0.68F, 0.71F, 0.75F);
-const godot::Color CardText(0.92F, 0.93F, 0.95F);
-const godot::Color LocalPlayer(0.45F, 0.85F, 0.95F);
-const godot::Color OtherPlayer(0.95F, 0.66F, 0.45F);
+constexpr int FontSize = 14;
 
 godot::String toGodot(const std::string& text) {
     return godot::String::utf8(text.c_str());
 }
 
-godot::RichTextLabel* makeText() {
-    godot::RichTextLabel* text = memnew(godot::RichTextLabel);
-    text->set_scroll_follow(true);
-    text->set_selection_enabled(true);
-    text->set_v_size_flags(godot::Control::SIZE_EXPAND_FILL);
-    text->add_theme_font_size_override("normal_font_size", FontSize);
-    text->add_theme_color_override("default_color", PlainText);
-    return text;
-}
-
-void addText(godot::RichTextLabel& label, const std::string& text, const godot::Color& color) {
-    label.push_color(color);
-    label.add_text(toGodot(text));
-    label.pop();
+godot::Ref<godot::StyleBoxFlat> boxOf(const godot::Color& color, int margin) {
+    godot::Ref<godot::StyleBoxFlat> box;
+    box.instantiate();
+    box->set_bg_color(color);
+    box->set_content_margin_all(static_cast<float>(margin));
+    return box;
 }
 
 } // namespace
 
+godot::RichTextLabel* ChatPanel::makeText() {
+    godot::RichTextLabel* text = memnew(godot::RichTextLabel);
+    text->set_scroll_follow(true);
+    text->set_selection_enabled(true);
+    text->set_v_size_flags(SIZE_EXPAND_FILL);
+    text->add_theme_font_size_override("normal_font_size", FontSize);
+    text->add_theme_color_override("default_color", theme::ChatText);
+    text->add_theme_color_override("selection_color", {0.7F, 0.82F, 1});
+    text->add_theme_constant_override("line_separation", 3);
+    text->add_theme_stylebox_override("normal", boxOf(theme::ChatBackground, 8));
+    // MTGO's scroll bar: grey, with an arrow at each end.
+    godot::VScrollBar* bar = text->get_v_scroll_bar();
+    bar->add_theme_icon_override("decrement", upArrow_);
+    bar->add_theme_icon_override("decrement_highlight", upArrow_);
+    bar->add_theme_icon_override("decrement_pressed", upArrow_);
+    bar->add_theme_icon_override("increment", downArrow_);
+    bar->add_theme_icon_override("increment_highlight", downArrow_);
+    bar->add_theme_icon_override("increment_pressed", downArrow_);
+    bar->add_theme_stylebox_override("scroll", boxOf({0.86F, 0.86F, 0.87F}, 0));
+    godot::Ref<godot::StyleBoxFlat> grabber = boxOf({0.6F, 0.6F, 0.62F}, 0);
+    grabber->set_corner_radius_all(5);
+    grabber->set_content_margin_all(5);
+    bar->add_theme_stylebox_override("grabber", grabber);
+    bar->add_theme_stylebox_override("grabber_highlight", grabber);
+    bar->add_theme_stylebox_override("grabber_pressed", grabber);
+    return text;
+}
+
 void ChatPanel::_ready() {
-    godot::Ref<godot::StyleBoxFlat> background;
-    background.instantiate();
-    background->set_bg_color({0.11F, 0.125F, 0.15F, 0.8F});
-    background->set_content_margin_all(8);
-    add_theme_stylebox_override("panel", background);
-    add_theme_font_size_override("font_size", FontSize);
-    get_tab_bar()->set_focus_mode(FOCUS_NONE);
+    add_theme_stylebox_override("panel", boxOf(theme::ChatBackground, 0));
+    upArrow_ = makeIcon(ArrowUpShape, "#3a3a3a", 0.6F); // as wide as the bar
+    downArrow_ = makeIcon(ArrowDownShape, "#3a3a3a", 0.6F);
+    godot::VBoxContainer* rows = memnew(godot::VBoxContainer);
+    rows->add_theme_constant_override("separation", 0);
+    add_child(rows);
+
+    // The tab of MTGO, white on a black strip.
+    godot::PanelContainer* strip = memnew(godot::PanelContainer);
+    godot::Ref<godot::StyleBoxFlat> stripBox = boxOf(theme::Black, 0);
+    stripBox->set_content_margin(godot::SIDE_TOP, 6);
+    stripBox->set_content_margin(godot::SIDE_LEFT, 4);
+    strip->add_theme_stylebox_override("panel", stripBox);
+    rows->add_child(strip);
+    godot::HBoxContainer* tabs = memnew(godot::HBoxContainer);
+    strip->add_child(tabs);
+    godot::Label* title = memnew(godot::Label);
+    title->set_text("Chat & Game Log");
+    title->add_theme_font_size_override("font_size", FontSize + 1);
+    title->add_theme_color_override("font_color", theme::ChatText);
+    godot::Ref<godot::StyleBoxFlat> tab = boxOf(theme::ChatBackground, 0);
+    tab->set_content_margin(godot::SIDE_LEFT, 10);
+    tab->set_content_margin(godot::SIDE_RIGHT, 14);
+    tab->set_content_margin(godot::SIDE_TOP, 6);
+    tab->set_content_margin(godot::SIDE_BOTTOM, 6);
+    tab->set_corner_radius(godot::CORNER_TOP_LEFT, 3);
+    tab->set_corner_radius(godot::CORNER_TOP_RIGHT, 3);
+    title->add_theme_stylebox_override("normal", tab);
+    tabs->add_child(title);
+
+    godot::Ref<godot::FontVariation> italic;
+    italic.instantiate();
+    italic->set_base_font(get_theme_default_font());
+    italic->set_variation_transform({1, 0, 0.2F, 1, 0, 0}); // slanted
+    italic_ = italic;
 
     log_ = makeText();
-    add_child(log_);
-    godot::VBoxContainer* chatBox = memnew(godot::VBoxContainer);
-    add_child(chatBox);
+    log_->set_stretch_ratio(1.3F);
+    rows->add_child(log_);
+    godot::ColorRect* line = memnew(godot::ColorRect);
+    line->set_color({0.55F, 0.56F, 0.6F});
+    line->set_custom_minimum_size({0, 2});
+    rows->add_child(line);
+    line_ = line;
     chat_ = makeText();
-    chatBox->add_child(chat_);
+    rows->add_child(chat_);
+
+    godot::HBoxContainer* inputRow = memnew(godot::HBoxContainer);
+    rows->add_child(inputRow);
+    inputRow_ = inputRow;
     input_ = memnew(godot::LineEdit);
     input_->set_placeholder("Enter: write to the table");
     input_->set_max_length(500);
+    input_->set_h_size_flags(SIZE_EXPAND_FILL);
     input_->add_theme_font_size_override("font_size", FontSize);
+    input_->add_theme_color_override("font_color", theme::ChatText);
+    input_->add_theme_color_override("font_placeholder_color", {0.55F, 0.55F, 0.58F});
+    input_->add_theme_color_override("caret_color", theme::ChatText);
+    godot::Ref<godot::StyleBoxFlat> field = boxOf({0.97F, 0.97F, 0.98F}, 8);
+    field->set_border_width(godot::SIDE_TOP, 1);
+    field->set_border_color({0.8F, 0.8F, 0.82F});
+    input_->add_theme_stylebox_override("normal", field);
+    input_->add_theme_stylebox_override("focus", field);
     input_->connect("text_submitted", callable_mp(this, &ChatPanel::onSubmitted));
-    chatBox->add_child(input_);
-    set_tab_title(0, "Log");
-    set_tab_title(ChatTab, "Chat");
-    set_current_tab(0);
-    connect("tab_changed", callable_mp(this, &ChatPanel::onTabChanged));
+    inputRow->add_child(input_);
+    godot::Button* send = memnew(godot::Button);
+    send->set_text("SEND");
+    send->set_focus_mode(FOCUS_NONE);
+    send->add_theme_font_size_override("font_size", FontSize - 1);
+    send->add_theme_color_override("font_color", {0.75F, 0.75F, 0.77F});
+    send->add_theme_stylebox_override("normal", boxOf({0.42F, 0.43F, 0.45F}, 8));
+    send->add_theme_stylebox_override("hover", boxOf({0.5F, 0.51F, 0.53F}, 8));
+    send->add_theme_stylebox_override("pressed", boxOf({0.35F, 0.36F, 0.38F}, 8));
+    send->connect("pressed", callable_mp(this, &ChatPanel::onSendPressed));
+    inputRow->add_child(send);
 }
 
-void ChatPanel::showLines(const std::vector<Haste::Protocol::ChatLineT>& chatLines, const std::string& localName,
-                          CardImages& symbolImages) {
+void ChatPanel::addText(godot::RichTextLabel& label, const std::string& text, const godot::Color& color, bool isItalic) {
+    if (isItalic) {
+        label.push_font(italic_, FontSize);
+    }
+    label.push_color(color);
+    label.add_text(toGodot(text));
+    label.pop();
+    if (isItalic) {
+        label.pop();
+    }
+}
+
+void ChatPanel::addTime(godot::RichTextLabel& label, const std::string& time) {
+    if (!time.empty()) {
+        addText(label, time + ": ", {0.55F, 0.55F, 0.58F});
+    }
+}
+
+void ChatPanel::showLines(const std::vector<Haste::Protocol::ChatLineT>& chatLines, CardImages& symbolImages) {
     if (chatLines.size() < shownCount_) { // another game, or a new connection
         clearLines();
     }
     for (; shownCount_ < chatLines.size(); ++shownCount_) {
         const Haste::Protocol::ChatLineT& chatLine = chatLines[shownCount_];
         if (!chatLine.is_chat) {
-            addLogLine(chatLine.text, localName, symbolImages);
+            addTime(*log_, chatLine.time);
+            addLogLine(chatLine.text, symbolImages);
             continue;
         }
-        const bool isMine = chatLine.sender == localName;
-        addText(*chat_, chatLine.sender + ": ", isMine ? LocalPlayer : OtherPlayer);
-        addText(*chat_, chatLine.text + "\n", CardText);
-        if (!isMine && get_current_tab() != ChatTab) {
-            set_tab_title(ChatTab, godot::String::utf8("Chat ●"));
+        if (isIgnoring_ && chatLine.sender != localName_) {
+            continue;
         }
+        addTime(*chat_, chatLine.time);
+        addText(*chat_, chatLine.sender, theme::ChatPlayer);
+        addText(*chat_, ": " + chatLine.text + "\n", theme::ChatText);
     }
 }
 
-void ChatPanel::addLogLine(const std::string& text, const std::string& localName, CardImages& symbolImages) {
+void ChatPanel::addLogLine(const std::string& text, CardImages& symbolImages) {
     for (const LogPiece& piece : splitLog(text)) {
-        if (piece.kind == LogPiece::Kind::Card || piece.text == "Turn") { // MTGO marks it as a player
-            addText(*log_, piece.text, CardText);
-        } else if (piece.kind == LogPiece::Kind::Player) {
-            addText(*log_, piece.text, piece.text.starts_with(localName) ? LocalPlayer : OtherPlayer);
+        if (piece.kind == LogPiece::Kind::Card) {
+            addText(*log_, piece.text, theme::ChatCard, true);
+        } else if (piece.kind == LogPiece::Kind::Player) { // "Turn" too, as MTGO marks it
+            addText(*log_, piece.text, theme::ChatPlayer);
         } else {
             for (const TextPiece& word : splitText(piece.text)) {
                 const godot::Ref<godot::Texture2D> picture = word.symbolId != 0 ? symbolImages.find(word.symbolId) : nullptr;
@@ -105,6 +196,18 @@ void ChatPanel::addLogLine(const std::string& text, const std::string& localName
         }
     }
     log_->add_text("\n");
+}
+
+void ChatPanel::setOptions(bool isChatShown, bool isLogShown, bool isIgnoring, const std::string& localName) {
+    chat_->set_visible(isChatShown);
+    inputRow_->set_visible(isChatShown);
+    log_->set_visible(isLogShown);
+    line_->set_visible(isChatShown && isLogShown);
+    if (isIgnoring != isIgnoring_ || localName != localName_) {
+        isIgnoring_ = isIgnoring;
+        localName_ = localName;
+        clearLines(); // written again, without them or with them, by the next showLines
+    }
 }
 
 void ChatPanel::clearLines() {
@@ -121,7 +224,6 @@ void ChatPanel::onNewSymbol() {
 }
 
 void ChatPanel::startWriting() {
-    set_current_tab(ChatTab);
     input_->grab_focus();
     input_->edit();
 }
@@ -142,12 +244,8 @@ void ChatPanel::onSubmitted(const godot::String& text) {
     stopWriting();
 }
 
-void ChatPanel::onTabChanged(int tab) {
-    if (tab == ChatTab) {
-        set_tab_title(ChatTab, "Chat");
-    } else {
-        stopWriting();
-    }
+void ChatPanel::onSendPressed() {
+    onSubmitted(input_->get_text());
 }
 
 } // namespace haste

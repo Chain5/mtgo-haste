@@ -1851,6 +1851,9 @@ struct GameInfoT : public ::flatbuffers::NativeTable {
   std::unique_ptr<Haste::Protocol::PromptT> prompt{};
   std::vector<std::unique_ptr<Haste::Protocol::MenuEntryT>> menu{};
   std::vector<std::unique_ptr<Haste::Protocol::StopT>> stops{};
+  int32_t match_id = 0;
+  std::string format_name{};
+  bool is_match_over = false;
   GameInfoT() = default;
   GameInfoT(const GameInfoT &o);
   GameInfoT(GameInfoT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -1872,7 +1875,10 @@ struct GameInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_WINNER_SEATS = 20,
     VT_PROMPT = 22,
     VT_MENU = 24,
-    VT_STOPS = 26
+    VT_STOPS = 26,
+    VT_MATCH_ID = 28,
+    VT_FORMAT_NAME = 30,
+    VT_IS_MATCH_OVER = 32
   };
   int32_t game_id() const {
     return GetField<int32_t>(VT_GAME_ID, 0);
@@ -1910,6 +1916,15 @@ struct GameInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Stop>> *stops() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Stop>> *>(VT_STOPS);
   }
+  int32_t match_id() const {
+    return GetField<int32_t>(VT_MATCH_ID, 0);
+  }
+  const ::flatbuffers::String *format_name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_FORMAT_NAME);
+  }
+  bool is_match_over() const {
+    return GetField<uint8_t>(VT_IS_MATCH_OVER, 0) != 0;
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<int32_t>(verifier, VT_GAME_ID, 4) &&
@@ -1930,6 +1945,10 @@ struct GameInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_STOPS) &&
            verifier.VerifyVector(stops()) &&
            verifier.VerifyVectorOfTables(stops()) &&
+           VerifyField<int32_t>(verifier, VT_MATCH_ID, 4) &&
+           VerifyOffset(verifier, VT_FORMAT_NAME) &&
+           verifier.VerifyString(format_name()) &&
+           VerifyField<uint8_t>(verifier, VT_IS_MATCH_OVER, 1) &&
            verifier.EndTable();
   }
   GameInfoT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -1977,6 +1996,15 @@ struct GameInfoBuilder {
   void add_stops(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Stop>>> stops) {
     fbb_.AddOffset(GameInfo::VT_STOPS, stops);
   }
+  void add_match_id(int32_t match_id) {
+    fbb_.AddElement<int32_t>(GameInfo::VT_MATCH_ID, match_id, 0);
+  }
+  void add_format_name(::flatbuffers::Offset<::flatbuffers::String> format_name) {
+    fbb_.AddOffset(GameInfo::VT_FORMAT_NAME, format_name);
+  }
+  void add_is_match_over(bool is_match_over) {
+    fbb_.AddElement<uint8_t>(GameInfo::VT_IS_MATCH_OVER, static_cast<uint8_t>(is_match_over), 0);
+  }
   explicit GameInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -2001,14 +2029,20 @@ inline ::flatbuffers::Offset<GameInfo> CreateGameInfo(
     ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> winner_seats = 0,
     ::flatbuffers::Offset<Haste::Protocol::Prompt> prompt = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::MenuEntry>>> menu = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Stop>>> stops = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<Haste::Protocol::Stop>>> stops = 0,
+    int32_t match_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> format_name = 0,
+    bool is_match_over = false) {
   GameInfoBuilder builder_(_fbb);
+  builder_.add_format_name(format_name);
+  builder_.add_match_id(match_id);
   builder_.add_stops(stops);
   builder_.add_menu(menu);
   builder_.add_prompt(prompt);
   builder_.add_winner_seats(winner_seats);
   builder_.add_turn(turn);
   builder_.add_game_id(game_id);
+  builder_.add_is_match_over(is_match_over);
   builder_.add_clock_seat(clock_seat);
   builder_.add_priority_seat(priority_seat);
   builder_.add_active_seat(active_seat);
@@ -2031,10 +2065,14 @@ inline ::flatbuffers::Offset<GameInfo> CreateGameInfoDirect(
     const std::vector<uint8_t> *winner_seats = nullptr,
     ::flatbuffers::Offset<Haste::Protocol::Prompt> prompt = 0,
     const std::vector<::flatbuffers::Offset<Haste::Protocol::MenuEntry>> *menu = nullptr,
-    const std::vector<::flatbuffers::Offset<Haste::Protocol::Stop>> *stops = nullptr) {
+    const std::vector<::flatbuffers::Offset<Haste::Protocol::Stop>> *stops = nullptr,
+    int32_t match_id = 0,
+    const char *format_name = nullptr,
+    bool is_match_over = false) {
   auto winner_seats__ = winner_seats ? _fbb.CreateVector<uint8_t>(*winner_seats) : 0;
   auto menu__ = menu ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::MenuEntry>>(*menu) : 0;
   auto stops__ = stops ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Stop>>(*stops) : 0;
+  auto format_name__ = format_name ? _fbb.CreateString(format_name) : 0;
   return Haste::Protocol::CreateGameInfo(
       _fbb,
       game_id,
@@ -2048,7 +2086,10 @@ inline ::flatbuffers::Offset<GameInfo> CreateGameInfoDirect(
       winner_seats__,
       prompt,
       menu__,
-      stops__);
+      stops__,
+      match_id,
+      format_name__,
+      is_match_over);
 }
 
 ::flatbuffers::Offset<GameInfo> CreateGameInfo(::flatbuffers::FlatBufferBuilder &_fbb, const GameInfoT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -2941,6 +2982,7 @@ struct ChatLineT : public ::flatbuffers::NativeTable {
   bool is_chat = false;
   std::string sender{};
   std::string text{};
+  std::string time{};
 };
 
 struct ChatLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -2949,7 +2991,8 @@ struct ChatLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_IS_CHAT = 4,
     VT_SENDER = 6,
-    VT_TEXT = 8
+    VT_TEXT = 8,
+    VT_TIME = 10
   };
   bool is_chat() const {
     return GetField<uint8_t>(VT_IS_CHAT, 0) != 0;
@@ -2960,6 +3003,9 @@ struct ChatLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::String *text() const {
     return GetPointer<const ::flatbuffers::String *>(VT_TEXT);
   }
+  const ::flatbuffers::String *time() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_TIME);
+  }
   bool Verify(::flatbuffers::Verifier &verifier) const {
     return VerifyTableStart(verifier) &&
            VerifyField<uint8_t>(verifier, VT_IS_CHAT, 1) &&
@@ -2967,6 +3013,8 @@ struct ChatLine FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(sender()) &&
            VerifyOffset(verifier, VT_TEXT) &&
            verifier.VerifyString(text()) &&
+           VerifyOffset(verifier, VT_TIME) &&
+           verifier.VerifyString(time()) &&
            verifier.EndTable();
   }
   ChatLineT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
@@ -2987,6 +3035,9 @@ struct ChatLineBuilder {
   void add_text(::flatbuffers::Offset<::flatbuffers::String> text) {
     fbb_.AddOffset(ChatLine::VT_TEXT, text);
   }
+  void add_time(::flatbuffers::Offset<::flatbuffers::String> time) {
+    fbb_.AddOffset(ChatLine::VT_TIME, time);
+  }
   explicit ChatLineBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3002,8 +3053,10 @@ inline ::flatbuffers::Offset<ChatLine> CreateChatLine(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     bool is_chat = false,
     ::flatbuffers::Offset<::flatbuffers::String> sender = 0,
-    ::flatbuffers::Offset<::flatbuffers::String> text = 0) {
+    ::flatbuffers::Offset<::flatbuffers::String> text = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> time = 0) {
   ChatLineBuilder builder_(_fbb);
+  builder_.add_time(time);
   builder_.add_text(text);
   builder_.add_sender(sender);
   builder_.add_is_chat(is_chat);
@@ -3014,14 +3067,17 @@ inline ::flatbuffers::Offset<ChatLine> CreateChatLineDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     bool is_chat = false,
     const char *sender = nullptr,
-    const char *text = nullptr) {
+    const char *text = nullptr,
+    const char *time = nullptr) {
   auto sender__ = sender ? _fbb.CreateString(sender) : 0;
   auto text__ = text ? _fbb.CreateString(text) : 0;
+  auto time__ = time ? _fbb.CreateString(time) : 0;
   return Haste::Protocol::CreateChatLine(
       _fbb,
       is_chat,
       sender__,
-      text__);
+      text__,
+      time__);
 }
 
 ::flatbuffers::Offset<ChatLine> CreateChatLine(::flatbuffers::FlatBufferBuilder &_fbb, const ChatLineT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
@@ -4476,7 +4532,10 @@ inline bool operator==(const GameInfoT &lhs, const GameInfoT &rhs) {
       (lhs.winner_seats == rhs.winner_seats) &&
       ((lhs.prompt == rhs.prompt) || (lhs.prompt && rhs.prompt && *lhs.prompt == *rhs.prompt)) &&
       (lhs.menu.size() == rhs.menu.size() && std::equal(lhs.menu.cbegin(), lhs.menu.cend(), rhs.menu.cbegin(), [](std::unique_ptr<Haste::Protocol::MenuEntryT> const &a, std::unique_ptr<Haste::Protocol::MenuEntryT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
-      (lhs.stops.size() == rhs.stops.size() && std::equal(lhs.stops.cbegin(), lhs.stops.cend(), rhs.stops.cbegin(), [](std::unique_ptr<Haste::Protocol::StopT> const &a, std::unique_ptr<Haste::Protocol::StopT> const &b) { return (a == b) || (a && b && *a == *b); }));
+      (lhs.stops.size() == rhs.stops.size() && std::equal(lhs.stops.cbegin(), lhs.stops.cend(), rhs.stops.cbegin(), [](std::unique_ptr<Haste::Protocol::StopT> const &a, std::unique_ptr<Haste::Protocol::StopT> const &b) { return (a == b) || (a && b && *a == *b); })) &&
+      (lhs.match_id == rhs.match_id) &&
+      (lhs.format_name == rhs.format_name) &&
+      (lhs.is_match_over == rhs.is_match_over);
 }
 
 inline bool operator!=(const GameInfoT &lhs, const GameInfoT &rhs) {
@@ -4494,7 +4553,10 @@ inline GameInfoT::GameInfoT(const GameInfoT &o)
         priority_seat(o.priority_seat),
         clock_seat(o.clock_seat),
         winner_seats(o.winner_seats),
-        prompt((o.prompt) ? new Haste::Protocol::PromptT(*o.prompt) : nullptr) {
+        prompt((o.prompt) ? new Haste::Protocol::PromptT(*o.prompt) : nullptr),
+        match_id(o.match_id),
+        format_name(o.format_name),
+        is_match_over(o.is_match_over) {
   menu.reserve(o.menu.size());
   for (const auto &menu_ : o.menu) { menu.emplace_back((menu_) ? new Haste::Protocol::MenuEntryT(*menu_) : nullptr); }
   stops.reserve(o.stops.size());
@@ -4514,6 +4576,9 @@ inline GameInfoT &GameInfoT::operator=(GameInfoT o) FLATBUFFERS_NOEXCEPT {
   std::swap(prompt, o.prompt);
   std::swap(menu, o.menu);
   std::swap(stops, o.stops);
+  std::swap(match_id, o.match_id);
+  std::swap(format_name, o.format_name);
+  std::swap(is_match_over, o.is_match_over);
   return *this;
 }
 
@@ -4538,6 +4603,9 @@ inline void GameInfo::UnPackTo(GameInfoT *_o, const ::flatbuffers::resolver_func
   { auto _e = prompt(); if (_e) { if(_o->prompt) { _e->UnPackTo(_o->prompt.get(), _resolver); } else { _o->prompt = std::unique_ptr<Haste::Protocol::PromptT>(_e->UnPack(_resolver)); } } else if (_o->prompt) { _o->prompt.reset(); } }
   { auto _e = menu(); if (_e) { _o->menu.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->menu[_i]) { _e->Get(_i)->UnPackTo(_o->menu[_i].get(), _resolver); } else { _o->menu[_i] = std::unique_ptr<Haste::Protocol::MenuEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->menu.resize(0); } }
   { auto _e = stops(); if (_e) { _o->stops.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->stops[_i]) { _e->Get(_i)->UnPackTo(_o->stops[_i].get(), _resolver); } else { _o->stops[_i] = std::unique_ptr<Haste::Protocol::StopT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->stops.resize(0); } }
+  { auto _e = match_id(); _o->match_id = _e; }
+  { auto _e = format_name(); if (_e) _o->format_name = _e->str(); }
+  { auto _e = is_match_over(); _o->is_match_over = _e; }
 }
 
 inline ::flatbuffers::Offset<GameInfo> GameInfo::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const GameInfoT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4560,6 +4628,9 @@ inline ::flatbuffers::Offset<GameInfo> CreateGameInfo(::flatbuffers::FlatBufferB
   auto _prompt = _o->prompt ? CreatePrompt(_fbb, _o->prompt.get(), _rehasher) : 0;
   auto _menu = _o->menu.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::MenuEntry>> (_o->menu.size(), [](size_t i, _VectorArgs *__va) { return CreateMenuEntry(*__va->__fbb, __va->__o->menu[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _stops = _o->stops.size() ? _fbb.CreateVector<::flatbuffers::Offset<Haste::Protocol::Stop>> (_o->stops.size(), [](size_t i, _VectorArgs *__va) { return CreateStop(*__va->__fbb, __va->__o->stops[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _match_id = _o->match_id;
+  auto _format_name = _o->format_name.empty() ? 0 : _fbb.CreateString(_o->format_name);
+  auto _is_match_over = _o->is_match_over;
   return Haste::Protocol::CreateGameInfo(
       _fbb,
       _game_id,
@@ -4573,7 +4644,10 @@ inline ::flatbuffers::Offset<GameInfo> CreateGameInfo(::flatbuffers::FlatBufferB
       _winner_seats,
       _prompt,
       _menu,
-      _stops);
+      _stops,
+      _match_id,
+      _format_name,
+      _is_match_over);
 }
 
 
@@ -5034,7 +5108,8 @@ inline bool operator==(const ChatLineT &lhs, const ChatLineT &rhs) {
   return
       (lhs.is_chat == rhs.is_chat) &&
       (lhs.sender == rhs.sender) &&
-      (lhs.text == rhs.text);
+      (lhs.text == rhs.text) &&
+      (lhs.time == rhs.time);
 }
 
 inline bool operator!=(const ChatLineT &lhs, const ChatLineT &rhs) {
@@ -5054,6 +5129,7 @@ inline void ChatLine::UnPackTo(ChatLineT *_o, const ::flatbuffers::resolver_func
   { auto _e = is_chat(); _o->is_chat = _e; }
   { auto _e = sender(); if (_e) _o->sender = _e->str(); }
   { auto _e = text(); if (_e) _o->text = _e->str(); }
+  { auto _e = time(); if (_e) _o->time = _e->str(); }
 }
 
 inline ::flatbuffers::Offset<ChatLine> ChatLine::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const ChatLineT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -5067,11 +5143,13 @@ inline ::flatbuffers::Offset<ChatLine> CreateChatLine(::flatbuffers::FlatBufferB
   auto _is_chat = _o->is_chat;
   auto _sender = _o->sender.empty() ? 0 : _fbb.CreateString(_o->sender);
   auto _text = _o->text.empty() ? 0 : _fbb.CreateString(_o->text);
+  auto _time = _o->time.empty() ? 0 : _fbb.CreateString(_o->time);
   return Haste::Protocol::CreateChatLine(
       _fbb,
       _is_chat,
       _sender,
-      _text);
+      _text,
+      _time);
 }
 
 

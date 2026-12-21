@@ -7,6 +7,7 @@ using Haste.Protocol;
 using WotC.MtGO.Client.Model;
 using WotC.MtGO.Client.Model.Chat;
 using WotC.MtGO.Client.Model.Play;
+using WotC.MtGO.Client.Model.Play.Enums;
 using ProtocolAction = Haste.Protocol.ActionT;
 
 namespace Haste.Agent;
@@ -100,11 +101,21 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
     {
         List<IChatMessage> chatMessages = chatChannel?.Messages?.ToList() ?? [];
         var chatLines = chatMessages.Skip(readCount)
-            .Select(chatMessage => new ChatLineT { IsChat = isChat, Sender = chatMessage.FromUser?.Name, Text = chatMessage.Message })
+            .Select(chatMessage => new ChatLineT
+            {
+                IsChat = isChat,
+                Sender = chatMessage.FromUser?.Name,
+                Text = chatMessage.Message,
+                Time = TimeOf(chatMessage.Timestamp),
+            })
             .ToList();
         readCount = chatMessages.Count;
         return chatLines;
     }
+
+    // As MTGO writes it, in the player's own way: "10:08" or "4:17 PM".
+    private static string TimeOf(DateTime timestamp) =>
+        (timestamp.Kind == DateTimeKind.Utc ? timestamp.ToLocalTime() : timestamp).ToShortTimeString();
 
     private static bool HasChanged<T>(Dictionary<int, (T, byte[] Bytes)> known, int key, byte[] bytes) =>
         !known.TryGetValue(key, out (T, byte[] Bytes) last) || !last.Bytes.SequenceEqual(bytes);
@@ -151,6 +162,9 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         },
         Menu = GameMenu.Read(_game),
         Stops = GameMenu.ReadStops(_game, _stops),
+        MatchId = _game.Match?.MatchId ?? 0,
+        FormatName = _game.Match?.PlayFormat?.Name,
+        IsMatchOver = _game.Match is IMatch match && (match.Status == MatchStatuses.MatchCompleted || match.WinningPlayers?.Count > 0),
     };
 
     private PlayerT ReadPlayer(IGamePlayer gamePlayer) => new()
