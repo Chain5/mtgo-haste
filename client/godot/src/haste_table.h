@@ -130,6 +130,8 @@ private:
     enum class StackGrip { None, Title, Corner };
     StackGrip stackGripAt(const godot::Vector2& position) const;
     void showCursor();
+    // MTGO's stone, copied by the agent: those that are not there yet are looked for again.
+    void loadStones();
     void showLog();
     void drawFields();
     void drawStepBar();

@@ -144,13 +144,7 @@ void HasteTable::_ready() {
     }
     symbolImages_.setFolder(cardImages_.folder().path_join("symbols"));
     avatarImages_.setFolder(cardImages_.folder().path_join("avatars"));
-    const auto loadStone = [&](const char* name) -> godot::Ref<godot::Texture2D> {
-        const godot::Ref<godot::Image> image = godot::Image::load_from_file(cardImages_.folder().path_join("backgrounds").path_join(name));
-        return image.is_valid() ? godot::Ref<godot::Texture2D>(godot::ImageTexture::create_from_image(image)) : godot::Ref<godot::Texture2D>();
-    };
-    fieldStone_ = loadStone("field.png");
-    activeFieldStone_ = loadStone("field_active.png");
-    combatStone_ = loadStone("combat.png");
+    loadStones();
     for (const godot::String& argument : godot::OS::get_singleton()->get_cmdline_user_args()) {
         if (argument.begins_with("--replay=")) {
             startReplay(argument.trim_prefix("--replay="));
@@ -410,6 +404,7 @@ void HasteTable::_process(double delta) {
         queue_redraw(); // only for the clock
     }
     if (cardImages_.advance(delta)) {
+        loadStones(); // the agent copies them when it draws its first card: maybe after the client has started
         showPictures();
         choicePanel_->onNewPicture(cardImages_);
         showSideboard();
@@ -1259,6 +1254,22 @@ std::optional<int> HasteTable::columnEdgeAt(const godot::Vector2& position) cons
         return 1;
     }
     return std::nullopt;
+}
+
+void HasteTable::loadStones() {
+    const auto load = [&](godot::Ref<godot::Texture2D>& stone, const char* name) {
+        const godot::String path = cardImages_.folder().path_join("backgrounds").path_join(name);
+        if (stone.is_null() && godot::FileAccess::file_exists(path)) {
+            const godot::Ref<godot::Image> image = godot::Image::load_from_file(path);
+            if (image.is_valid() && !image->is_empty()) {
+                stone = godot::ImageTexture::create_from_image(image);
+                queue_redraw();
+            }
+        }
+    };
+    load(fieldStone_, "field.png");
+    load(activeFieldStone_, "field_active.png");
+    load(combatStone_, "combat.png");
 }
 
 // Held by its title it moves, by its corner it grows.
