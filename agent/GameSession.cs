@@ -15,12 +15,13 @@ using WotC.MtGO.Client.Model.Settings;
 namespace Haste.Agent;
 
 /// <summary>
-/// Follows one game: sends every change to the client, and writes it to %LOCALAPPDATA%\Haste\recordings. MTGO raises the
-/// events of a game on its UI thread, and everything here runs there.
+/// Follows one game: sends every change to the client and records it in %LOCALAPPDATA%\Haste\recordings. MTGO raises
+/// game events on its UI thread, and everything in this class runs on that thread.
 /// </summary>
 internal sealed class GameSession(IGame _game)
 {
-    // ponytail: the client sees one game at a time, the first still being played. Add a choice if somebody plays two.
+    // ponytail: the client shows one game at a time, the first one still in progress. Add a game picker if someone plays
+    // two at once.
     private static GameSession? _current;
 
     private readonly GameCapture _gameCapture = new(_game);
@@ -31,14 +32,14 @@ internal sealed class GameSession(IGame _game)
     private bool _isClosed;
     private bool _isReadPending;
 
-    /// <summary>For a client that has just connected.</summary>
+    /// <summary>Sends the current game to a client that has just connected.</summary>
     public static void SendSnapshot()
     {
         if (_current is not null)
             PipeServer.Send(ProtocolWriter.ToFrame(_current._gameReader.LastSnapshot()));
     }
 
-    /// <summary>A command from the client, on the UI thread.</summary>
+    /// <summary>Runs a command from the client. Called on the UI thread.</summary>
     public static void RunCommand(CommandT command)
     {
         if (command.Kind == CommandKind.Sideboard)
@@ -74,25 +75,25 @@ internal sealed class GameSession(IGame _game)
         };
         _game.GamePlayerYields?.ValueChanged += (_, _) => OnEvent(nameof(_game.GamePlayerYields));
         _game.GameActionPerformed += (_, _) => OnEvent(nameof(_game.GameActionPerformed));
-        // The end of the match comes after the end of its last game.
+        // The match ends after its last game does, so follow match status too.
         _game.Match?.MatchStatusChanged += (_, _) => OnEvent("MatchStatusChanged");
         OnEvent("Started");
     }
 
-    // They are a setting: the same in every game.
+    // Stops are a user setting, shared by every game.
     private static IGamePlayerStopsCollection? Stops() =>
         ObjectProvider.Get<ISettings>().GetSetting(SettingName.GamePlayStops1v1) as IGamePlayerStopsCollection;
 
     private string? Run(CommandT command)
     {
-        ReadChanges(); // What has just arrived from the server counts too.
+        ReadChanges(); // Apply anything that just arrived from the server first.
         if (_isClosed)
             return "The game is over";
 
         string? refusal;
         if (command.Kind != CommandKind.Action)
             refusal = GameMenu.Run(_game, Stops(), command);
-        else if (command.Sequence < _gameReader.TableSequence) // An OK meant for one spell would let the next one resolve.
+        else if (command.Sequence < _gameReader.TableSequence) // Stale: an OK meant for one spell would let the next one resolve.
             refusal = "The game has changed: look again";
         else
             refusal = CommandRunner.Run(_game, command);
@@ -123,7 +124,7 @@ internal sealed class GameSession(IGame _game)
 
         WriteLine(new() { ["event"] = eventName, ["ms"] = _clock.ElapsedMilliseconds });
 
-        // One reading for a burst of events, after MTGO has finished applying them.
+        // Read once per burst of events, after MTGO has finished applying them.
         if (!_isReadPending)
         {
             _isReadPending = true;
@@ -131,7 +132,8 @@ internal sealed class GameSession(IGame _game)
         }
     });
 
-    // MTGO lists the games of every open match, and who plays is known only after a few events: each one asks again.
+    // MTGO lists the games of every open match, and the players are known only after a few events, so each event checks
+    // again.
     private bool IsFollowing()
     {
         if (_captureWriter is null && !_isClosed && (_game.IsReplay || GameCapture.FindLocalPlayer(_game) is not null))
@@ -143,9 +145,11 @@ internal sealed class GameSession(IGame _game)
             _captureWriter = new StreamWriter(path + ".jsonl") { AutoFlush = true };
             _clock.Start();
             AgentLog.Write($"Following {path}");
-            // Only a game the player is in: MTGO also lists the open matches of others. Not a replay, not a game already over.
-            if (!_game.IsReplay && _game.GameState != WotC.MtGO.Client.Model.Play.GameState.Finished) {
-                AgentLog.Guard(ClientLauncher.StartIfMissing); // its own guard: a wrong path must not stop the rest
+            // Launch the client only for a live game the player is in (MTGO also lists other people's open matches):
+            // not for a replay or a game that is already over.
+            if (!_game.IsReplay && _game.GameState != WotC.MtGO.Client.Model.Play.GameState.Finished)
+            {
+                AgentLog.Guard(ClientLauncher.StartIfMissing); // Separate guard: a bad Godot path must not stop the rest.
             }
         }
         return _captureWriter is not null;
@@ -157,7 +161,7 @@ internal sealed class GameSession(IGame _game)
         if (_captureWriter is null)
             return;
 
-        // The client first: it is the one that is waiting.
+        // Update the client first, since it is the one waiting.
         var readClock = Stopwatch.StartNew();
         UpdateT? update = _gameReader.ReadUpdate();
         double readMs = readClock.Elapsed.TotalMilliseconds;
@@ -173,7 +177,7 @@ internal sealed class GameSession(IGame _game)
         WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
     }
 
-    // Over, it stays open: its prompt still offers to draw a card or reveal the hand. The next game closes it.
+    // A finished game stays open, because its prompt still offers to draw a card or reveal the hand. The next game closes it.
     private bool IsOver => _game.GameState == WotC.MtGO.Client.Model.Play.GameState.Finished;
 
     private void Publish(UpdateT update)
@@ -191,7 +195,7 @@ internal sealed class GameSession(IGame _game)
             if (_current != this)
                 _current?.Close();
             _current = this;
-            SendSnapshot(); // The update may not be the first of this game: the snapshot already includes it.
+            SendSnapshot(); // The update may not be this game's first; the snapshot already includes it.
             AgentLog.Guard(RequestDeckImages);
         }
         else if (_current == this)
@@ -213,7 +217,7 @@ internal sealed class GameSession(IGame _game)
         }
     }
 
-    // Drawing a card takes a moment: done now, the player draws it with its picture.
+    // Rendering a card image takes a moment; doing it now means the image is ready when the player draws the card.
     private void RequestDeckImages()
     {
         IDeck? deck = _game.Match is ILeagueMatch leagueMatch
@@ -224,7 +228,7 @@ internal sealed class GameSession(IGame _game)
         catalogIds.ForEach(catalogId => AgentLog.Guard(() => CardImages.Request(catalogId)));
     }
 
-    // The recording is for us, the game for the player: one that cannot be written must not stop the other.
+    // The recording is for developers, the game is for the player: a recording failure must not affect the game.
     private void WriteLine(Dictionary<string, object?> line) => AgentLog.Guard(() => _captureWriter!.WriteLine(JsonText.Of(line)));
 
     private void Close()

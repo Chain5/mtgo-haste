@@ -7,14 +7,14 @@ using WotC.MtGO.Client.Model.Play;
 namespace Haste.Agent;
 
 /// <summary>
-/// What the player can do at any moment, whatever the prompt: the menu MTGO opens with the right button on the table, the
-/// stops on the steps, the chat.
+/// Actions available at any moment, regardless of the prompt: MTGO's right-click table menu, the phase stops, and the
+/// chat.
 /// </summary>
 internal static class GameMenu
 {
     private const int MaxChatLength = 500;
 
-    // MTGO knows them by their name too, and has no other language.
+    // Matched by display name, as MTGO itself does; MTGO is English-only, so the names are stable.
     private static readonly Dictionary<string, MenuKind> KindsByName = new()
     {
         ["Undo"] = MenuKind.Undo,
@@ -40,7 +40,7 @@ internal static class GameMenu
         return new MenuEntryT { Kind = entry.Kind, Name = entry.Action.Name, IsToggle = isOn is not null, IsOn = isOn ?? false };
     }).ToList();
 
-    // ponytail: for two players. With more, MTGO has a stop for each opponent.
+    // ponytail: assumes two players. In multiplayer games MTGO has a separate stop per opponent.
     public static List<StopT> ReadStops(IGame game, IGamePlayerStopsCollection? stops) => (game.GamePlayerYields?.Values ?? [])
         .Select(gamePlayerYield =>
         {
@@ -55,7 +55,7 @@ internal static class GameMenu
             };
         }).ToList();
 
-    /// <summary>Null when it is done, otherwise why it is not.</summary>
+    /// <summary>Returns null on success, otherwise the reason for the refusal.</summary>
     public static string? Run(IGame game, IGamePlayerStopsCollection? stops, CommandT command) => command.Kind switch
     {
         CommandKind.Menu => Choose(game, command.Menu),
@@ -76,7 +76,7 @@ internal static class GameMenu
         switch (menuKind)
         {
             case MenuKind.YieldUntilEndStep:
-                // MTGO sends nothing for this one: it is a mark on the end step of the turn being played.
+                // MTGO sends nothing to the server for this one: it only sets a yield on the current turn's end step.
                 bool isMine = ReferenceEquals(game.ActivePlayer, GameCapture.FindLocalPlayer(game));
                 YieldTo(game, game.GamePlayerYields[GamePhase.EndOfTurn], isMine, isYield: true);
                 return null;
@@ -90,7 +90,7 @@ internal static class GameMenu
 
     private static string? ToggleStop(IGame game, IGamePlayerStopsCollection? stops, CommandT command)
     {
-        // MTGO never stops in the first step and in the last.
+        // MTGO never stops in the untap and cleanup steps.
         if (command.Phase is Phase.Untap or Phase.Cleanup)
             return "Nobody can act in this step";
 
@@ -116,7 +116,7 @@ internal static class GameMenu
         return null;
     }
 
-    // One at a time, as MTGO does.
+    // Only one yield is active at a time, as in MTGO.
     private static void YieldTo(IGame game, IGamePlayerYield gamePlayerYield, bool isMine, bool isYield)
     {
         ClearYields(game);

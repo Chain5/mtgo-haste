@@ -7,13 +7,13 @@ using WotC.MtGO.Client.Model.Play;
 namespace Haste.Agent;
 
 /// <summary>
-/// Phase 0 tool: it writes more than the protocol carries, to discover what MTGO does in situations not seen yet.
-/// Reads one game and returns, as JSON lines, only what changed since the previous call. It never changes the game.
-/// A card the local player cannot see is written without its name, even when MTGO has it in memory.
+/// Phase 0 tool: records more than the protocol carries, to discover how MTGO behaves in situations not seen yet.
+/// Reads one game and returns, as JSON lines, only what changed since the previous call. It never modifies the game.
+/// A card hidden from the local player is written without its name, even when MTGO has it in memory.
 /// </summary>
 public sealed class GameCapture(IGame _game)
 {
-    // Which zones have one copy per player was learned by asking MTGO: the wrong question throws.
+    // Which zones are per-player was found by trial: querying a zone the wrong way throws.
     private static readonly CardZone[] PlayerZones =
     [
         CardZone.Hand, CardZone.Library, CardZone.Graveyard, CardZone.Exile, CardZone.Command, CardZone.Commander,
@@ -30,10 +30,10 @@ public sealed class GameCapture(IGame _game)
 
     private Dictionary<string, string> _lastLines = [];
 
-    /// <summary>Null in somebody else's game. LocalPlayerIndex cannot tell: there it is 0, like in a game of ours.</summary>
+    /// <summary>Null when watching someone else's game. LocalPlayerIndex cannot distinguish this case: it is 0 there too.</summary>
     public static IGamePlayer? FindLocalPlayer(IGame game) => game.Players.FirstOrDefault(player => player.User?.IsMe == true);
 
-    // ponytail: serializes every card on every call to find the changes. Subscribe to the card events if it costs too much.
+    // ponytail: serializes every card on every call to find the changes. Subscribe to card events if that gets too slow.
     public List<string> ReadChanges()
     {
         Dictionary<string, string> lines = new() { ["game"] = ToJson("game", DescribeGame()) };
@@ -43,7 +43,7 @@ public sealed class GameCapture(IGame _game)
         }
         foreach (IGameCard card in ReadCards(_game))
         {
-            // Revealed cards all have the id -1.
+            // All revealed cards share id -1, so the key needs more than the id.
             string key = card.Id >= 0 ? $"card {card.Id}" : $"card {card.Id} {card.Name} {card.Zone?.Player?.SeatNumber}";
             lines[key] = ToJson("card", DescribeCard(card));
         }
@@ -60,7 +60,7 @@ public sealed class GameCapture(IGame _game)
     private static string ToJson(string kind, object value) =>
         JsonText.Of(new Dictionary<string, object> { [kind] = value });
 
-    // One property that MTGO refuses to give must not cost the whole reading: its error is written in its place.
+    // A single property that MTGO fails to return must not abort the whole read: its error is recorded in its place.
     private static Dictionary<string, object?> Read(Dictionary<string, Func<object?>> fields)
     {
         Dictionary<string, object?> values = [];
@@ -108,7 +108,7 @@ public sealed class GameCapture(IGame _game)
         ["mana"] = () => ReadManaPool(player.ManaPool).Select(manaPoolItem => $"{manaPoolItem.Amount} {manaPoolItem.Color}").ToList(),
     });
 
-    // MTGO's pool says it is a collection, but enumerating it throws: it can only be asked for one color at a time.
+    // MTGO's mana pool claims to be a collection, but enumerating it throws; it can only be queried one color at a time.
     public static IEnumerable<IManaPoolItem> ReadManaPool(IManaPool? manaPool) =>
         manaPool is null ? [] : ManaColors.SelectMany(color => manaPool[color] ?? []);
 
@@ -123,7 +123,7 @@ public sealed class GameCapture(IGame _game)
         bool isLocal = localPlayer is not null && ReferenceEquals(card.Controller ?? card.Owner, localPlayer);
         return card.Zone?.CardZone switch
         {
-            // MTGO puts cards in the library only while the player looks at them (scry, search).
+            // MTGO exposes library cards only while the player is looking at them (scry, search).
             CardZone.Hand or CardZone.Sideboard or CardZone.Library => isLocal,
             _ => isLocal || !card.IsFaceDown,
         };

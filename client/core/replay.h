@@ -7,7 +7,7 @@
 
 namespace haste {
 
-// Plays a .frames file recorded by the agent, at the pace of the game. Long pauses are cut short.
+// Plays back a .frames file recorded by the agent at the original pace, shortening long pauses.
 class Replay {
 public:
     static constexpr double MaxPauseMs = 1500;
@@ -16,7 +16,7 @@ public:
 
     void advance(double milliseconds) { waitedMs_ += milliseconds; }
 
-    // The next message whose time has come, or nullptr. Valid until the next call.
+    // The next message that is due, or nullptr. Valid until the next call.
     const Haste::Protocol::Envelope* next();
 
 private:

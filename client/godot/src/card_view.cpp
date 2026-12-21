@@ -2,10 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+
 #include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/style_box_flat.hpp>
 #include <godot_cpp/classes/time.hpp>
-#include <string>
 
 #include "theme.h"
 
@@ -13,11 +14,11 @@ namespace haste {
 
 namespace {
 
-constexpr float GlideSpeed = 14; // per second: nine tenths of the way in about 160 ms
+constexpr float GlideSpeed = 14; // per second: covers 90% of the distance in about 160 ms
 constexpr float HoverSpeed = 20;
 constexpr float HoverScale = 1.1F;
 constexpr float RightAngle = 1.5707963F;
-constexpr float CornerRadius = 3; // hundredths of the card's height, as in the pictures
+constexpr float CornerRadius = 3; // in hundredths of the card's height, matching the card pictures
 using theme::ChosenTarget;
 using theme::Grey;
 using theme::White;
@@ -69,7 +70,7 @@ void drawDamage(godot::CanvasItem& canvas, const godot::Ref<godot::Font>& font, 
 void CardView::setCard(const Haste::Protocol::CardT& card) {
     card_ = card;
     set_mouse_filter(MOUSE_FILTER_IGNORE);
-    set_texture_repeat(TEXTURE_REPEAT_DISABLED); // the table repeats its stone, not the cards
+    set_texture_repeat(TEXTURE_REPEAT_DISABLED); // the table tiles its stone texture; cards must not
     queue_redraw();
 }
 
@@ -160,13 +161,13 @@ void CardView::startFrom(const CardView& previousView) {
 }
 
 void CardView::_process(double delta) {
-    // Exponential: the same movement at 60 and at 144 Hz.
+    // Exponential smoothing: the motion looks the same at 60 Hz and at 144 Hz.
     const auto weight = static_cast<float>(1 - std::exp(-GlideSpeed * delta));
     pose_.center = pose_.center.lerp(targetPose_.center, weight);
     pose_.size = pose_.size.lerp(targetPose_.size, weight);
     pose_.angle += (targetPose_.angle - pose_.angle) * weight;
 
-    // Only the node is scaled: nothing is drawn again.
+    // Hovering only scales the node, so nothing needs to be redrawn.
     const float targetScale = isHovered_ ? HoverScale : 1;
     hoverScale_ += (targetScale - hoverScale_) * static_cast<float>(1 - std::exp(-HoverSpeed * delta));
 
@@ -175,7 +176,7 @@ void CardView::_process(double delta) {
     if (hasArrived) {
         pose_ = targetPose_;
         hoverScale_ = targetScale;
-        set_process(card_.is_summoning_sick); // its waves never stop
+        set_process(card_.is_summoning_sick); // its waves animate forever
     }
     if (card_.is_summoning_sick) {
         queue_redraw();
@@ -206,7 +207,7 @@ void CardView::_draw() {
 void CardView::drawPicture() {
     const godot::Vector2 size = get_size();
     if (picture_->get_width() > picture_->get_height()) {
-        // A split card lies on its side, as the printed one.
+        // A split card is drawn sideways, like the printed card.
         draw_set_transform({0, size.y}, -RightAngle);
         draw_texture_rect(picture_, {{0, 0}, {size.y, size.x}}, false);
         draw_set_transform({0, 0});
@@ -234,14 +235,14 @@ void CardView::drawAsText() {
     }
 }
 
-// What is true of this card now, on top of what is printed on it.
+// Draws the card's current state on top of its printed face.
 void CardView::drawState() {
     const godot::Vector2 size = get_size();
     const float unit = size.y / 100;
     if (isWaiting_) {
         drawBox({{0, 0}, shownSize()}, {1, 1, 1, 0.25F}, CornerRadius);
     }
-    if (shownShare_ < 1) { // a name in a pile: only whether it can be chosen or used
+    if (shownShare_ < 1) { // only a name strip shows in a pile: just mark whether it can be chosen or played
         if (isChosenTarget_ || isLegalTarget_ || isPlayable_) {
             godot::Ref<godot::StyleBoxFlat> outline;
             outline.instantiate();
@@ -259,7 +260,8 @@ void CardView::drawState() {
         drawSummoningSickness();
     }
 
-    // MTGO gives an ability on the stack the number, and so the picture, of the card it comes from.
+    // MTGO gives an ability on the stack the catalog id, and therefore the picture, of its source card, so the
+    // ability's name is written over it.
     if (picture_.is_valid() && card_.name.find(" Ability from ") != std::string::npos) {
         drawBox({{0, 40 * unit}, {size.x, 11 * unit}}, BadgeColor, 0);
         write(card_.name.substr(0, card_.name.find(" from ")), 48, 7, godot::HORIZONTAL_ALIGNMENT_CENTER, White);
@@ -278,7 +280,7 @@ void CardView::drawState() {
     const bool isCreature = card_.types.find("Creature") != std::string::npos;
     const bool isOnBattlefield = card_.zone == Haste::Protocol::Zone::Battlefield;
     if ((isCreature || card_.loyalty > 0) && (isOnBattlefield || picture_.is_null())) {
-        // MTGO's box: black on light, red when it is hurt.
+        // MTGO's power/toughness box: black on light gray, red when the card is damaged.
         const godot::Color color = card_.damage > 0 ? godot::Color(0.8F, 0.1F, 0.08F) : godot::Color(0.05F, 0.05F, 0.05F);
         drawBox({{size.x - 34 * unit, size.y - 16 * unit}, {34 * unit, 16 * unit}}, {0.91F, 0.91F, 0.9F, 0.95F}, CornerRadius);
         write(isCreature ? std::to_string(card_.power) + "/" + std::to_string(card_.toughness - card_.damage)
@@ -292,12 +294,12 @@ void CardView::drawState() {
 
     if (damage_) {
         const Rect area = layoutDamage(CardPlacement{0, 0, 0, size.x, size.y});
-        draw_set_transform(size / 2, -targetPose_.angle); // upright also on a tapped card
+        draw_set_transform(size / 2, -targetPose_.angle); // stays upright even on a tapped card
         drawDamage(*this, get_theme_default_font(), {area.x, area.y, area.width, area.height}, *damage_);
         draw_set_transform({0, 0});
     }
 
-    if (mark_ != Mark::None) { // upright, as MTGO's, also on a tapped card
+    if (mark_ != Mark::None) { // stays upright even on a tapped card, as in MTGO
         const float uprightHeight = targetPose_.angle != 0 ? size.x : size.y;
         draw_set_transform(size / 2, -targetPose_.angle);
         drawMark(*this, mark_, {0, -uprightHeight / 2 + uprightHeight * 0.02F}, size.x * 0.46F);
@@ -310,11 +312,11 @@ void CardView::drawState() {
     } else if (card_.is_attacking || card_.is_blocking) {
         drawGlow({0.95F, 0.08F, 0.06F}); // MTGO's red
     } else if (isPlayable_) {
-        drawOutline({0.88F, 0.94F, 1}, 2.5F); // MTGO's light frame
+        drawOutline({0.88F, 0.94F, 1}, 2.5F); // MTGO's light frame for playable cards
     }
 }
 
-// A thick frame, and its light fading outside the card.
+// A thick frame plus a halo that fades out beyond the card's edge.
 void CardView::drawGlow(const godot::Color& color) {
     const float unit = get_size().y / 100;
     for (int ring = 3; ring >= 1; --ring) {
@@ -330,8 +332,7 @@ void CardView::drawGlow(const godot::Color& color) {
     drawOutline(color, 3);
 }
 
-// A blue arrowhead with a sight in it, over the top of the card.
-// Greyed out, with waves that start from the center and fade before the edge.
+// The card is grayed out, with waves that start from the center and fade out before reaching the edge.
 void CardView::drawSummoningSickness() {
     constexpr int WaveCount = 3;
     constexpr double WaveSeconds = 5;
@@ -339,7 +340,7 @@ void CardView::drawSummoningSickness() {
 
     const godot::Vector2 size = get_size();
     drawBox({{0, 0}, size}, {0.2F, 0.22F, 0.26F, 0.5F}, CornerRadius);
-    // The same clock for all the cards: they pulse together.
+    // Every card uses the same clock, so they all pulse together.
     const double waves = static_cast<double>(godot::Time::get_singleton()->get_ticks_msec()) / 1000 / WaveSeconds;
     for (int index = 0; index < WaveCount; ++index) {
         const auto progress = static_cast<float>(std::fmod(waves + static_cast<double>(index) / WaveCount, 1.0));
@@ -367,7 +368,7 @@ void CardView::drawOutline(const godot::Color& color, float thickness) {
     draw_style_box(outline, {{0, 0}, get_size()});
 }
 
-// The baseline and the height of the text are in hundredths of the card's height.
+// baseline and height are in hundredths of the card's height.
 void CardView::write(const std::string& text, float baseline, float height, godot::HorizontalAlignment alignment,
                      const godot::Color& color) {
     const float unit = get_size().y / 100;

@@ -6,10 +6,10 @@ using WotC.MtGO.Client.Model.Play;
 
 namespace Haste.Agent;
 
-/// <summary>Does in MTGO what the player chose in the client, the same way MTGO's own table does it.</summary>
+/// <summary>Executes in MTGO what the player chose in the client, the same way MTGO's own game table does.</summary>
 internal static class CommandRunner
 {
-    /// <summary>Null when the command went to MTGO, otherwise why it did not.</summary>
+    /// <summary>Returns null when the command was sent to MTGO, otherwise the reason it was refused.</summary>
     public static string? Run(IGame game, CommandT command)
     {
         if (game.IsReplay)
@@ -52,7 +52,7 @@ internal static class CommandRunner
         }
     }
 
-    // MTGO lets only the OK of a prompt pass more than once.
+    // MTGO only allows multi-step passing (until response, through the turn) on a prompt's OK button.
     private static ActionModifiers ModifiersOf(IGameAction gameAction, CommandT command) =>
         (command.HoldsPriority ? ActionModifiers.RetainPriority : ActionModifiers.None)
         | (GameActions.IsOk(gameAction) ? command.Pass : PassMode.Once) switch
@@ -77,8 +77,8 @@ internal static class CommandRunner
         if (game.Prompt.Options.Values.SelectMany(gameActions => gameActions).FirstOrDefault(GameActions.IsOk) is not IGameAction okAction)
             return "This is not possible any more";
 
-        // As MTGO does: first the division, then the OK that closes the prompt. The first one makes a new state of the game,
-        // and the OK would be too old for it.
+        // Same sequence as MTGO: first the damage division, then the OK that closes the prompt. The division creates a new
+        // game state, which makes the OK's timestamp stale, so the timestamp check is skipped.
         amounts.ForEach(entry => entry.Distribution.Value = entry.Amount);
         game.ExecuteAction(assignment);
         okAction.IgnoreThisTimestamp();
@@ -93,7 +93,8 @@ internal static class CommandRunner
         if (!cardIds.OrderBy(cardId => cardId).SequenceEqual(offeredCards.Select(gameCard => gameCard.Id).OrderBy(cardId => cardId)))
             return "These are not the cards to put in order";
 
-        // As MTGO does: the order goes first, and only if the player changed it. Then the OK, too old by then. See AssignDamage.
+        // Same sequence as MTGO: send the new order only if the player changed it, then the OK with its stale timestamp
+        // ignored. See AssignDamage.
         if (!cardIds.SequenceEqual(offeredCards.Select(gameCard => gameCard.Id)))
         {
             orderingAction.OrderedTargets.Clear();
@@ -146,7 +147,8 @@ internal static class CommandRunner
                 return "These modes cannot be chosen";
             }
 
-            // MTGO reads the sets in this order: the common ones, then those of each chosen mode, as many times as it was chosen.
+            // MTGO expects the target sets in this order: the shared ones first, then those of each chosen mode, repeated once
+            // per time the mode was chosen.
             questions = QuestionsOf(cardAction, 0, 1, targetChoices);
             foreach (ChoosableMode mode in modes.Where(mode => mode.Id != 0 && counts[mode.Index] > 0))
                 questions.AddRange(QuestionsOf(cardAction, mode.Id, counts[mode.Index], targetChoices));
@@ -185,7 +187,7 @@ internal static class CommandRunner
         List<(ITargetable Target, int Amount)> chosenTargets = [];
         foreach (IGrouping<int, int> sameTarget in targetIds.GroupBy(targetId => targetId))
         {
-            // MTGO narrows the legal targets after each one, for spells such as "two creatures with the same controller".
+            // MTGO narrows the legal targets after each pick, for spells such as "two creatures with the same controller".
             ITargetable? target = targetSet.LegalTargets.FirstOrDefault(legalTarget => legalTarget.Id == sameTarget.Key);
 
             if (target is null || targetSet.CurrentTargets.Count >= targetSet.MaximumTargets)
@@ -209,7 +211,7 @@ internal static class CommandRunner
         return null;
     }
 
-    // The same action object stays on the card: MTGO's own table must not find our half-made choice on it.
+    // The same action object stays on the card, so roll back our partial choices before MTGO's own table sees them.
     private static void Undo(ICardAction? cardAction) => AgentLog.Guard(() =>
     {
         if (cardAction is null)
@@ -224,7 +226,7 @@ internal static class CommandRunner
 
     private static void ResetModes(ICardAction cardAction)
     {
-        cardAction.FinalizeInitialTargetsForModals(); // MTGO forgets it when no mode has targets, and then cannot go back
+        cardAction.FinalizeInitialTargetsForModals(); // MTGO skips this when no mode has targets, and then cannot reset the modes.
         cardAction.ResetModalInformation();
     }
 

@@ -11,8 +11,8 @@
 
 namespace haste {
 
-// What the player is doing with the mouse: from a click on a card, through its modes and targets, to the command for the
-// agent. It knows nothing about drawing.
+// Tracks what the player is doing with the mouse, from a click on a card through its modes and targets to the command
+// for the agent. It knows nothing about rendering.
 class Interaction {
 public:
     struct Button {
@@ -20,7 +20,7 @@ public:
         bool isDefault = false;
     };
 
-    // The combat damage a target gets, and whether its two arrows do something.
+    // The combat damage assigned to a target, and whether each of its two arrows is enabled.
     struct Damage {
         int amount = 0;
         bool canDecrease = false;
@@ -29,44 +29,47 @@ public:
         bool operator==(const Damage&) const = default;
     };
 
-    // What a click on a card is for: its only action, the list of them even if it is one, or its mana at once.
+    // What a click on a card does: use its only action, open its action list even if it has only one, or use its mana
+    // ability directly.
     enum class Click { Use, List, Mana };
 
-    // A command whose answer does not come is forgotten after this, and the player can click again.
+    // If a command gets no answer within this time, it is forgotten and the player can click again.
     static constexpr double AnswerTimeoutSeconds = 2;
 
     void clickCard(const GameState& gameState, std::int32_t cardId, Click click = Click::Use);
     void clickPlayer(std::int32_t targetId);
-    // From the list or the number of listedChoice: the index, or the number itself.
+    // Answers listedChoice(): the index of the chosen item, or the number itself.
     void choose(std::int32_t choice);
-    // One more or one less on this target, if its arrow does something.
+    // Adds or removes one point of damage on this target, if the matching arrow is enabled.
     void changeDamage(std::int32_t targetId, int change);
     void press(const GameState& gameState, std::size_t buttonIndex);
     void pressDefault(const GameState& gameState);
-    // The button with this text, if there is one: "Yes", "No".
+    // Presses the button with this text, such as "Yes" or "No", if there is one.
     void pressNamed(const GameState& gameState, std::string_view text);
     void cancel();
 
-    // The prompt or a card changed: what was being chosen may not be possible any more, and a command was answered.
+    // Call when the prompt or a card changes: the current choice may no longer be possible, and the last command has
+    // been answered.
     void onTableChanged(const GameState& gameState);
     void onRefused(const std::string& reason);
     void advance(double seconds);
 
-    // The command that is ready, once.
+    // Returns the ready command, only once.
     std::optional<Haste::Protocol::CommandT> takeCommand();
 
     std::string text(const GameState& gameState) const;
     std::vector<Button> buttons(const GameState& gameState) const;
-    // A command has left and MTGO has not answered yet: until then, clicks start nothing.
+    // A command was sent and MTGO has not answered yet. Until it does, clicks start nothing.
     bool isWaiting() const { return answerSeconds_ > 0; }
     bool isWaitingFor(std::int32_t cardId) const { return isWaiting() && cardId == sentCardId_; }
     bool isLegalTarget(std::int32_t targetId) const;
     int timesChosen(std::int32_t targetId) const;
-    // Nothing when the player is not dividing combat damage, or not on this target.
+    // Empty when the player is not dividing combat damage, or this target is not part of the division.
     std::optional<Damage> damageOn(std::int32_t targetId) const;
-    // The place of this card in the order the player gives, from 1. 0 when it is not one to put in order.
+    // The 1-based position of this card in the order the player is choosing. 0 if the card is not being ordered.
     int orderOf(std::int32_t cardId) const;
-    // The action whose choices are too many for the buttons, or cards, or a number. Null when the player is not at one.
+    // The action whose choice does not fit in buttons: too many options, card names, or a number. Null when the player
+    // is not making such a choice.
     const Haste::Protocol::ActionT* listedChoice() const;
     bool isIdle() const { return step_ == Step::Idle; }
     bool isChoosingTargets() const { return step_ == Step::Targets; }
@@ -89,26 +92,27 @@ private:
     const Haste::Protocol::TargetSetT& targetSet() const { return *action_.target_sets[neededSets_[neededSetIndex_]]; }
 
     Step step_ = Step::Idle;
-    std::vector<Haste::Protocol::ActionT> menu_; // of the clicked card
+    std::vector<Haste::Protocol::ActionT> menu_; // actions of the clicked card
     std::int32_t cardId_ = 0;
     std::string cardName_;
     Haste::Protocol::ActionT action_;
     Haste::Protocol::CommandT command_;
-    // Indexes of action_.target_sets: the common ones, then those of each chosen mode, again if it was chosen again.
+    // Indexes into action_.target_sets: the sets common to all modes, then those of each chosen mode, repeated if a
+    // mode was chosen more than once.
     std::vector<std::size_t> neededSets_;
     std::size_t neededSetIndex_ = 0;
     std::vector<std::int32_t> chosenTargetIds_;
-    std::string ownTargetName_; // not empty while the player has to confirm it
-    // The combat damage to divide now, if any: as MTGO proposes, and as the player wants.
+    std::string ownTargetName_; // set while the player must confirm targeting their own card
+    // The combat damage being divided, if any: as MTGO proposed it, and as the player has changed it.
     std::vector<Haste::Protocol::DamageShareT> offeredDamage_;
     std::vector<Haste::Protocol::DamageShareT> damage_;
-    // The cards to put in order now, if any: as MTGO proposes, and as the player wants.
+    // The cards being ordered, if any: as MTGO proposed them, and as the player has reordered them.
     std::vector<std::int32_t> offeredOrder_;
     std::vector<std::int32_t> order_;
-    std::size_t pickedCount_ = 0; // the first ones of order_, clicked by the player
+    std::size_t pickedCount_ = 0; // how many cards at the start of order_ the player has clicked
     std::optional<Haste::Protocol::CommandT> readyCommand_;
-    std::int32_t sentCardId_ = 0; // of the last command
-    double answerSeconds_ = 0; // left to wait for the answer to the last command
+    std::int32_t sentCardId_ = 0; // card of the last command sent
+    double answerSeconds_ = 0; // time left to wait for the answer to the last command
     std::string notice_;
 };
 

@@ -2,12 +2,12 @@
 
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/color_rect.hpp>
-#include <godot_cpp/classes/v_scroll_bar.hpp>
 #include <godot_cpp/classes/font_variation.hpp>
 #include <godot_cpp/classes/h_box_container.hpp>
 #include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/style_box_flat.hpp>
 #include <godot_cpp/classes/v_box_container.hpp>
+#include <godot_cpp/classes/v_scroll_bar.hpp>
 
 #include "core/prompt_text.h"
 #include "icons.h"
@@ -43,7 +43,7 @@ godot::RichTextLabel* ChatPanel::makeText() {
     text->add_theme_color_override("selection_color", {0.7F, 0.82F, 1});
     text->add_theme_constant_override("line_separation", 3);
     text->add_theme_stylebox_override("normal", boxOf(theme::ChatBackground, 8));
-    // MTGO's scroll bar: grey, with an arrow at each end.
+    // MTGO's scroll bar: gray, with an arrow at each end.
     godot::VScrollBar* bar = text->get_v_scroll_bar();
     bar->add_theme_icon_override("decrement", upArrow_);
     bar->add_theme_icon_override("decrement_highlight", upArrow_);
@@ -63,13 +63,13 @@ godot::RichTextLabel* ChatPanel::makeText() {
 
 void ChatPanel::_ready() {
     add_theme_stylebox_override("panel", boxOf(theme::ChatBackground, 0));
-    upArrow_ = makeIcon(ArrowUpShape, "#3a3a3a", 0.6F); // as wide as the bar
+    upArrow_ = makeIcon(ArrowUpShape, "#3a3a3a", 0.6F); // scaled to the width of the scroll bar
     downArrow_ = makeIcon(ArrowDownShape, "#3a3a3a", 0.6F);
     godot::VBoxContainer* rows = memnew(godot::VBoxContainer);
     rows->add_theme_constant_override("separation", 0);
     add_child(rows);
 
-    // The tab of MTGO, white on a black strip.
+    // MTGO's tab: a white tab on a black strip.
     godot::PanelContainer* strip = memnew(godot::PanelContainer);
     godot::Ref<godot::StyleBoxFlat> stripBox = boxOf(theme::Black, 0);
     stripBox->set_content_margin(godot::SIDE_TOP, 6);
@@ -95,7 +95,7 @@ void ChatPanel::_ready() {
     godot::Ref<godot::FontVariation> italic;
     italic.instantiate();
     italic->set_base_font(get_theme_default_font());
-    italic->set_variation_transform({1, 0, 0.2F, 1, 0, 0}); // slanted
+    italic->set_variation_transform({1, 0, 0.2F, 1, 0, 0}); // slanted to fake italics
     italic_ = italic;
 
     log_ = makeText();
@@ -158,7 +158,7 @@ void ChatPanel::addTime(godot::RichTextLabel& label, const std::string& time) {
 }
 
 void ChatPanel::showLines(const std::vector<Haste::Protocol::ChatLineT>& chatLines, CardImages& symbolImages) {
-    if (chatLines.size() < shownCount_) { // another game, or a new connection
+    if (chatLines.size() < shownCount_) { // a new game or a new connection
         clearLines();
     }
     for (; shownCount_ < chatLines.size(); ++shownCount_) {
@@ -181,7 +181,7 @@ void ChatPanel::addLogLine(const std::string& text, CardImages& symbolImages) {
     for (const LogPiece& piece : splitLog(text)) {
         if (piece.kind == LogPiece::Kind::Card) {
             addText(*log_, piece.text, theme::ChatCard, true);
-        } else if (piece.kind == LogPiece::Kind::Player) { // "Turn" too, as MTGO marks it
+        } else if (piece.kind == LogPiece::Kind::Player) { // also "Turn", which MTGO highlights the same way
             addText(*log_, piece.text, theme::ChatPlayer);
         } else {
             for (const TextPiece& word : splitText(piece.text)) {
@@ -206,7 +206,7 @@ void ChatPanel::setOptions(bool isChatShown, bool isLogShown, bool isIgnoring, c
     if (isIgnoring != isIgnoring_ || localName != localName_) {
         isIgnoring_ = isIgnoring;
         localName_ = localName;
-        clearLines(); // written again, without them or with them, by the next showLines
+        clearLines(); // the next showLines rewrites everything with the new filter
     }
 }
 

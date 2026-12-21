@@ -20,7 +20,7 @@ std::string toPlainText(std::string_view promptText) {
 }
 
 std::string toSearchText(std::string_view text) {
-    // From U+00C0 to U+00FF, the only accents in the names of MTGO.
+    // Plain letters for U+00C0 to U+00FF, the only accented characters in MTGO's names.
     constexpr std::string_view Plain = "aaaaaaaceeeeiiiidnooooo*ouuuuytsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
     static_assert(Plain.size() == 64);
     std::string searchText;
@@ -44,7 +44,8 @@ std::vector<TextPiece> splitText(std::string_view text) {
             std::string_view symbols = text.substr(1, end - 1);
             text.remove_prefix(end + 1);
             while (!symbols.empty()) {
-                const std::string_view symbol = symbols.substr(0, symbols.front() == '#' ? 4 : 1); // "#rg-" is red or green
+                // A hybrid symbol has four characters: "#rg-" is red or green.
+                const std::string_view symbol = symbols.substr(0, symbols.front() == '#' ? 4 : 1);
                 symbols.remove_prefix(symbol.size());
                 std::int32_t symbolId = 0;
                 for (const char letter : symbol) {

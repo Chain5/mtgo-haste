@@ -9,10 +9,10 @@
 
 namespace haste {
 
-// The deck of the player between two games of a match, as they are changing it.
+// The player's deck between games of a match, as the player edits it.
 class Sideboard {
 public:
-    // Of the same deck as before, only the time and the state are taken: what the player has moved stays moved.
+    // If the deck is the same as before, only the timer and the state are updated, so the player's changes are kept.
     void apply(const Haste::Protocol::Sideboarding& message);
     void close() { cards_.clear(); }
     void advance(double seconds) { secondsLeft_ -= seconds; }
@@ -29,7 +29,7 @@ public:
     void toMain(std::size_t card, int count = 1);
     void undoChanges();
 
-    // Empty when the deck can be submitted. Only for the sizes: MTGO knows the other rules.
+    // Empty when the deck can be submitted. Checks only the sizes: MTGO enforces the other rules.
     std::string problem() const;
     Haste::Protocol::CommandT submit();
     void onRefused(const std::string& reason);

@@ -9,7 +9,7 @@
 
 namespace haste {
 
-// Turns the raw bytes of the pipe, or of a replay file, into verified messages.
+// Splits the raw bytes of the pipe, or of a replay file, into verified messages.
 class FrameReader {
 public:
     static constexpr std::uint32_t MaxFrameSize = 16 * 1024 * 1024;
@@ -23,7 +23,7 @@ public:
 private:
     std::vector<std::uint8_t> buffer_;
     std::size_t consumed_ = 0;
-    // FlatBuffers needs aligned data, and a frame can start anywhere in the buffer.
+    // A copy of the current frame: FlatBuffers needs aligned data, and a frame can start anywhere in buffer_.
     std::vector<std::uint64_t> frame_;
 };
 

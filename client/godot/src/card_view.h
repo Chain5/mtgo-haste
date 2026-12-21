@@ -1,45 +1,47 @@
 #pragma once
 
-#include <godot_cpp/classes/control.hpp>
-#include <godot_cpp/classes/texture2d.hpp>
 #include <optional>
 #include <string>
 
+#include <godot_cpp/classes/control.hpp>
+#include <godot_cpp/classes/texture2d.hpp>
+
 #include "core/interaction.h"
-#include "icons.h"
 #include "core/table_layout.h"
+#include "icons.h"
 
 namespace haste {
 
-// "< 3 >", for the player to divide the combat damage. The area is the one of layoutDamage.
+// Draws "< 3 >", the control the player uses to assign combat damage. The area comes from layoutDamage.
 void drawDamage(godot::CanvasItem& canvas, const godot::Ref<godot::Font>& font, const godot::Rect2& area,
                 const Interaction::Damage& damage);
 
-// One card on the table. It glides to wherever it is sent.
+// One card on the table. It glides smoothly to each new position.
 class CardView : public godot::Control {
     GDCLASS(CardView, godot::Control)
 
 public:
     void setCard(const Haste::Protocol::CardT& card);
-    // Null as long as there is none: the card is then drawn as text.
+    // Null until the picture is loaded; until then the card is drawn as text.
     void setPicture(const godot::Ref<godot::Texture2D>& picture);
     void setPlayable(bool isPlayable);
-    // Clicked, and MTGO has not answered yet.
+    // The card was clicked and MTGO has not answered yet.
     void setWaiting(bool isWaiting);
-    // While the player chooses targets: whether this one can be, whether it is already, and what to write on it.
+    // While the player chooses targets: whether this card is a legal target, whether it is already chosen, and the
+    // label to draw on it.
     void setTarget(bool isLegal, bool isChosen, const std::string& label);
     void setDamage(const std::optional<Interaction::Damage>& damage);
-    // The source or a target of what is on the stack: MTGO's blue sight on it.
+    // The card is the source or a target of something on the stack: MTGO draws its blue crosshair on it.
     void setMarked(Mark mark);
-    // Under the mouse: a little bigger, and above the others.
+    // While hovered: drawn slightly larger and above the other cards.
     void setHovered(bool isHovered);
-    // Its z index when the mouse is not on it: higher in the stack window.
+    // Z index when not hovered: higher in the stack window.
     void setLayer(int layer);
-    // It glides there, or jumps.
+    // Glides to the placement, or jumps there if isInstant is set.
     void moveTo(const CardPlacement& placement, bool isInstant = false);
-    // Held by the mouse: it does not glide.
+    // While dragged by the mouse the card follows it without gliding.
     void dragTo(const CardPlacement& placement);
-    // For a card that has just changed zone: it starts where the old one was.
+    // For a card that has just changed zone: it starts from where its previous view was.
     void startFrom(const CardView& previousView);
 
     void _process(double delta) override;
@@ -57,7 +59,7 @@ private:
     void drawBox(const godot::Rect2& area, const godot::Color& color, float cornerRadius);
     void drawOutline(const godot::Color& color, float thickness);
     void drawGlow(const godot::Color& color);
-    // What shows of the card: the top of it, in a pile cut at the bottom.
+    // The visible part of the card: in a pile only its top shows, the rest is cut off.
     godot::Vector2 shownSize() const;
     void write(const std::string& text, float baseline, float height, godot::HorizontalAlignment alignment,
                const godot::Color& color);
@@ -78,7 +80,7 @@ private:
     std::optional<Interaction::Damage> damage_;
     Mark mark_ = Mark::None;
     int layer_ = 0;
-    float shownShare_ = 1; // of its height
+    float shownShare_ = 1; // fraction of its height that is visible
     bool isHovered_ = false;
     float hoverScale_ = 1;
     Pose pose_;

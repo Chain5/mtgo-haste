@@ -4,7 +4,7 @@ using Haste.Protocol;
 
 namespace Haste.Agent;
 
-/// <summary>Makes the frames of the pipe: the length, then one message.</summary>
+/// <summary>Builds pipe frames: a length prefix followed by one message.</summary>
 public static class ProtocolWriter
 {
     public static byte[] ToFrame(HelloT hello) => ToFrame(new MessageUnion { Type = Message.Hello, Value = hello });

@@ -21,33 +21,33 @@ using WotC.MtGO.Client.Model.ResourceManagement;
 namespace Haste.Agent;
 
 /// <summary>
-/// Lets MTGO draw each card once, as its own exporter does, into %LOCALAPPDATA%\Haste\cards\(catalog id).png, where the
-/// client finds it. 0 is the back of a card. Everything here runs on MTGO's UI thread, except reading and writing files.
+/// Has MTGO render each card once, the same way its own exporter does, into %LOCALAPPDATA%\Haste\cards\(catalog id).png,
+/// where the client picks it up. Id 0 is the card back. Everything here runs on MTGO's UI thread, except file I/O.
 /// </summary>
 internal static class CardImages
 {
-    // Change it when the same card would be drawn differently: the images already there are thrown away.
+    // Bump this when rendering changes for existing cards: all cached images are then deleted.
     private const string DrawingVersion = "2";
     private const int CardBackId = 0;
     private const int NoAvatarId = 0;
     private const string NoAvatarUri = "pack://application:,,,/SharedResources;component/Icons/Icon_Default_Avatar.png";
-    private const double Scale = 2; // of MTGO's drawing: a card with its border becomes 576 x 790
+    private const double Scale = 2; // Relative to MTGO's rendering: a card with its border becomes 576 x 790.
     private static readonly TimeSpan ArtTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan ArtPollInterval = TimeSpan.FromMilliseconds(50);
-    private static readonly TimeSpan FramePollInterval = TimeSpan.FromMilliseconds(250); // each time the card may be drawn again
+    private static readonly TimeSpan FramePollInterval = TimeSpan.FromMilliseconds(250); // The card may be redrawn on every poll.
     private static readonly string Folder = Path.Combine(AgentLog.Folder, "cards");
     private static readonly HashSet<int> Requested = [];
     private static readonly HashSet<int> RequestedAvatars = [];
     private static readonly Queue<(int PictureId, int CatalogId, string? RulesText)> Waiting = new();
-    // MTGO's own list of the pictures of the frames. Nothing else tells that one of them is still on its way.
+    // MTGO's private cache of frame images. Nothing else reveals whether a frame image is still downloading.
     private static readonly FieldInfo? FramePicturesField =
         typeof(BitmapImageManager).GetField("m_bitmapcache", BindingFlags.Static | BindingFlags.NonPublic);
     private static bool _isDrawing;
 
-    /// <summary>For a card the player can see. Returns at once; asking again costs nothing.</summary>
+    /// <summary>Requests the image of a card visible to the player. Returns immediately; repeated requests are free.</summary>
     public static void Request(int catalogId) => Request(catalogId, catalogId, rulesText: null);
 
-    /// <summary>For a card with another text than the printed one. The picture id tells this text from any other.</summary>
+    /// <summary>Requests the image of a card whose text differs from the printed one. The picture id identifies this specific text.</summary>
     public static void Request(int pictureId, int catalogId, string? rulesText)
     {
         if (Requested.Count == 0)
@@ -72,14 +72,14 @@ internal static class CardImages
         }
     }
 
-    /// <summary>The picture of a player, in the folder "avatars". 0 is the one of who has none.</summary>
+    /// <summary>Saves a player's avatar into the "avatars" folder. Id 0 is the default for players without one.</summary>
     public static void RequestAvatar(IAvatar? avatar)
     {
         int avatarId = avatar?.CardDefinition?.Id ?? NoAvatarId;
         if (!RequestedAvatars.Add(avatarId))
             return;
 
-        Request(CardBackId); // Before the folder is ready, what is put in it may be thrown away.
+        Request(CardBackId); // Prepares the folder first; anything written before that may be deleted.
         string path = Path.Combine(Directory.CreateDirectory(Path.Combine(Folder, "avatars")).FullName, $"{avatarId}.png");
         if (!File.Exists(path))
         {
@@ -87,11 +87,11 @@ internal static class CardImages
         }
         if (avatarId != NoAvatarId)
         {
-            RequestAvatar(null); // what the client shows until the real one is there
+            RequestAvatar(null); // The client shows the default until the real avatar is saved.
         }
     }
 
-    // Under another name until it is complete: the client may look at any moment.
+    // Writes to a temporary name first, because the client may read the file at any moment.
     public static void Save(BitmapSource bitmapSource, string path)
     {
         string unfinishedPath = path + ".tmp";
@@ -113,7 +113,7 @@ internal static class CardImages
             if (imageSource is not BitmapSource avatarImage)
                 throw new FileNotFoundException("MTGO has no picture for it");
 
-            // MTGO takes it from its site: until it is there, the picture is an empty point.
+            // MTGO downloads avatars from its website; until the download finishes, the image is a single empty pixel.
             var downloadClock = Stopwatch.StartNew();
             while (avatarImage.IsDownloading && downloadClock.Elapsed < ArtTimeout)
             {
@@ -129,7 +129,7 @@ internal static class CardImages
         }
     }
 
-    // MTGO's own stone of the battlefield and of the combat, in the folder "backgrounds": Haste does not ship them.
+    // Copies MTGO's battlefield and combat backgrounds into the "backgrounds" folder, since Haste does not ship them.
     private static void CopyBackgrounds()
     {
         string folder = Directory.CreateDirectory(Path.Combine(Folder, "backgrounds")).FullName;
@@ -174,7 +174,7 @@ internal static class CardImages
             }
             catch (Exception exception)
             {
-                // The client shows this card as text. Not tried again before MTGO restarts.
+                // The client shows this card as text. It is not retried until MTGO restarts.
                 AgentLog.Write($"No image for card {catalogId}: {exception}");
             }
         }
@@ -189,22 +189,23 @@ internal static class CardImages
         while (resources.Any(resource => resource.LoadState is VisualResourceLoadState.InQueue or VisualResourceLoadState.Processing))
         {
             if (artClock.Elapsed > ArtTimeout)
-                throw new TimeoutException("MTGO did not finish to download its art");
+                throw new TimeoutException("MTGO did not finish downloading its art");
             await Task.Delay(ArtPollInterval);
         }
-        // Until the art is there, MTGO shows a default picture. An image made with that one would stay wrong for months.
+        // Until the art arrives, MTGO shows a placeholder. An image rendered with it would stay cached, and wrong, for months.
         if (cardDefinition.Resource is null || cardDefinition.Resource.View.OriginalString.Contains("DefaultArt"))
             throw new FileNotFoundException("MTGO has no art for it");
 
-        // Decoded here, the art is in MTGO's cache when the controls ask for it, and they use it at once.
+        // Decode the art here so it is already in MTGO's cache when the controls request it, and they render it immediately.
         var artFiles = resources.Select(resource => resource.View).Where(view => view.IsAbsoluteUri && view.IsFile).ToList();
         await Task.Run(() => artFiles.ForEach(view => ArtInFrameToBitmapConverter.Instance.GetOrCreateBitmapSource(view, isFoil: false)));
 
-        // The game comes first: what MTGO and the player are doing now goes before the next card.
+        // The game comes first: let pending MTGO and player work run before rendering the next card.
         await Dispatcher.Yield(DispatcherPriority.Background);
         BitmapSource cardImage = Draw(cardDefinition, rulesText);
 
-        // MTGO downloads the frame of some cards only when it draws them, and meanwhile draws them without: then once more.
+        // For some cards MTGO downloads the frame only when it first renders them, and renders them without it in the
+        // meantime, so render again once the download completes.
         var frameClock = Stopwatch.StartNew();
         while (IsDownloadingFrames() || HasNoFrame(cardImage))
         {
@@ -221,7 +222,7 @@ internal static class CardImages
         FramePicturesField?.GetValue(null) is Dictionary<string, BitmapImage> framePictures
         && framePictures.Values.Any(framePicture => framePicture.CheckAccess() && framePicture.IsDownloading);
 
-    // On the left of the text box there is always some frame.
+    // The area left of the text box always contains part of the frame.
     private static bool HasNoFrame(BitmapSource cardImage)
     {
         byte[] pixel = new byte[4];
@@ -263,7 +264,7 @@ internal static class CardImages
     {
         RenderTargetBitmap renderTargetBitmap = new((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
         renderTargetBitmap.Render(visual);
-        renderTargetBitmap.Freeze(); // to be saved by another thread
+        renderTargetBitmap.Freeze(); // Allows saving it from another thread.
         return renderTargetBitmap;
     }
 
@@ -280,11 +281,12 @@ internal static class CardImages
         return Render(drawingVisual, area.Size);
     }
 
-    // The foil of a card is the number after it. The regular one is drawn: foil is an animation, and here it would be a stain.
+    // A foil's catalog id is the regular printing's id plus one. Render the regular printing: foil is an animation and would
+    // look like a smudge in a still image.
     private static ICardDefinition DefinitionOf(int catalogId)
     {
         ICardDataManager cardDataManager = ObjectProvider.Get<ICardDataManager>();
-        // Not GetCardDefinitionForCatId: for a number it does not know, it answers with the card before it.
+        // Not GetCardDefinitionForCatId: for an unknown id it returns the preceding card instead.
         if (!cardDataManager.TryGetCardDefinitionForCatId(catalogId, out ICardDefinition cardDefinition))
             throw new KeyNotFoundException($"MTGO does not know card {catalogId}");
 
@@ -313,7 +315,7 @@ internal static class CardImages
 
     private static string PathOf(int catalogId) => Path.Combine(Folder, $"{catalogId}.png");
 
-    // A new MTGO can bring a corrected text or another frame.
+    // A new MTGO version may bring corrected text or new frames, so the cache is cleared when the version changes.
     private static void PrepareFolder()
     {
         string version = $"{Process.GetCurrentProcess().MainModule.FileVersionInfo.FileVersion} {DrawingVersion}";
@@ -329,7 +331,7 @@ internal static class CardImages
         File.WriteAllText(versionPath, version);
     }
 
-    // What MTGO does with the text of a card in a game.
+    // Applies an in-game rules text the same way MTGO does.
     private sealed class RetextedCardViewModel : BaseCardViewModel
     {
         public RetextedCardViewModel(ICardDefinition cardDefinition, string rulesText)
@@ -337,7 +339,7 @@ internal static class CardImages
         {
             ProcessRules(rulesText);
             ProcessReminderAndFlavorText(RulesText, cardDefinition.FlavorText);
-            UpdateStaticBackgroundKey(); // the frame of a token without a text has no box for it
+            UpdateStaticBackgroundKey(); // A token frame without text has no text box.
         }
     }
 }

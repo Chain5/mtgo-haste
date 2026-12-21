@@ -7,16 +7,17 @@
 
 namespace haste {
 
-// MTGO marks the italics of a prompt with "@i": "Scry 2. @i(Click a card.)@i" becomes "Scry 2. (Click a card.)".
+// MTGO marks italics in a prompt with "@i": "Scry 2. @i(Click a card.)@i" becomes "Scry 2. (Click a card.)".
 std::string toPlainText(std::string_view promptText);
 
-// In small letters and without accents, to search in it: "Lim-Dûl" becomes "lim-dul".
+// Lowercase and without accents, for searching: "Lim-Dûl" becomes "lim-dul".
 std::string toSearchText(std::string_view text);
 
-// A word with the spaces after it, a line break, or a mana symbol.
+// A word with its trailing spaces, a line break, or a mana symbol.
 struct TextPiece {
     std::string text;
-    std::int32_t symbolId = 0; // the number its characters make, as the agent names its picture; 0 when it is not a symbol
+    // The symbol's characters packed into a number, which the agent uses to name its image. 0 if not a symbol.
+    std::int32_t symbolId = 0;
 
     bool operator==(const TextPiece&) const = default;
 };
@@ -24,7 +25,7 @@ struct TextPiece {
 // "{2G}: Draw" becomes the symbols 2 and G, then ": " and "Draw".
 std::vector<TextPiece> splitText(std::string_view text);
 
-// A piece of a line of the game's log.
+// A piece of a game log line.
 struct LogPiece {
     enum class Kind { Plain, Player, Card };
 

@@ -7,8 +7,8 @@
 
 namespace haste {
 
-// The cards the player can really use now. MTGO knows when a card can be played, but it offers it also without the mana.
-// Cards that only give mana, or only change a setting of MTGO, are not among them.
+// The cards the player can actually use now. MTGO knows when a card can be played, but offers it even when the player
+// lacks the mana. Cards whose only actions produce mana or change an MTGO setting are excluded.
 std::unordered_set<std::int32_t> playableCardIds(const GameState& gameState);
 
 } // namespace haste

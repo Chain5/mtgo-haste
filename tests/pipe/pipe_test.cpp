@@ -1,11 +1,12 @@
-#include <windows.h>
-
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <vector>
+
+#include <windows.h>
 
 #include "pipe/pipe_client.h"
 
@@ -48,12 +49,13 @@ void expectInInbox(haste::Inbox& inbox, const Bytes& expected) {
 } // namespace
 
 int main() {
-    // A wait that never ends is the failure this test is for.
-    CreateThread(nullptr, 0, [](void*) -> DWORD {
+    // A hang is the failure this test looks for, so a watchdog fails the test instead of letting it wait forever.
+    const HANDLE watchdog = CreateThread(nullptr, 0, [](void*) -> DWORD {
         Sleep(30'000);
         std::fputs("pipe test: stuck\n", stderr);
         ExitProcess(1);
     }, nullptr, 0, nullptr);
+    check(watchdog != nullptr, "the test can start its watchdog");
 
     haste::Inbox inbox;
     std::optional<haste::PipeClient> pipeClient(inbox);
@@ -62,26 +64,26 @@ int main() {
     sendToClient(pipe, {1, 2, 3});
     expectInInbox(inbox, {1, 2, 3});
 
-    // The client is waiting for more, and must be able to write all the same.
+    // The client has a read pending and must still be able to write.
     pipeClient->send({7, 8, 9});
     std::array<std::uint8_t, 16> buffer = {};
     DWORD size = 0;
     check(ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &size, nullptr), "the client writes while it reads");
     check(size == 3 && buffer[0] == 7 && buffer[2] == 9, "what it writes arrives");
 
-    CloseHandle(pipe); // MTGO closes
+    CloseHandle(pipe); // as when MTGO closes
     pipe = waitForClient();
     sendToClient(pipe, {4});
     expectInInbox(inbox, {4});
 
-    pipeClient->reconnect(); // after a gap in the updates
+    pipeClient->reconnect(); // as after a gap in the updates
     check(!ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &size, nullptr), "the client leaves");
     CloseHandle(pipe);
     pipe = waitForClient();
     sendToClient(pipe, {5});
     expectInInbox(inbox, {5});
 
-    pipeClient.reset(); // with a read pending
+    pipeClient.reset(); // destroy the client while a read is pending
     std::puts("pipe test: OK");
     return 0;
 }

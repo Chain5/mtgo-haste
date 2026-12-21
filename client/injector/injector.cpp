@@ -1,14 +1,14 @@
 #include "injector.h"
 
-#include <windows.h>
-#include <tlhelp32.h>
-
 #include <cstdio>
 #include <cwchar>
-#include <vector>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
+
+#include <windows.h>
+#include <tlhelp32.h> // after windows.h, which it depends on
 
 namespace haste {
 
@@ -43,7 +43,7 @@ DWORD callRemote(HANDLE process, LPTHREAD_START_ROUTINE function, void* paramete
     return exitCode;
 }
 
-// Read from the module list: the exit code of a remote LoadLibraryW is only the low half of a 64-bit address.
+// Reads the module list, because the exit code of a remote LoadLibraryW holds only the low 32 bits of the address.
 std::uint8_t* findRemoteModule(DWORD processId, const std::wstring& moduleName) {
     HANDLE snapshotHandle = INVALID_HANDLE_VALUE;
     do {
@@ -101,9 +101,11 @@ void injectAgent(std::uint32_t processId, const std::filesystem::path& bootstrap
         fail("Writing into the process", GetLastError());
     }
 
-    // kernel32 sits at the same address in every process of the same bitness.
+    // kernel32 is loaded at the same address in every process of the same bitness.
     const auto loadLibrary = reinterpret_cast<LPTHREAD_START_ROUTINE>(
         reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "LoadLibraryW")));
+    // Freed only after the remote call returns: if it throws (e.g. on a timeout), the remote thread may still read the
+    // path, so the memory is deliberately leaked.
     callRemote(process.get(), loadLibrary, remotePath, "Loading the bootstrap DLL");
     VirtualFreeEx(process.get(), remotePath, 0, MEM_RELEASE);
 
@@ -122,7 +124,7 @@ void injectAgent(std::uint32_t processId, const std::filesystem::path& bootstrap
 std::vector<std::uint32_t> findProcesses(const std::wstring& executableName) {
     const HANDLE snapshotHandle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshotHandle == INVALID_HANDLE_VALUE) {
-        fail("Listing the process", GetLastError());
+        fail("Listing the processes", GetLastError());
     }
 
     const UniqueHandle snapshot(snapshotHandle);

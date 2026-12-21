@@ -7,37 +7,37 @@ using WotC.MtGO.Client.Model.Play;
 namespace Haste.Agent;
 
 /// <summary>
-/// What the actions of MTGO need from the player. <see cref="GameReader"/> asks it, <see cref="CommandRunner"/> applies the
-/// answer: both must see the same lists in the same order.
+/// Describes what each MTGO action needs from the player. <see cref="GameReader"/> sends the question and
+/// <see cref="CommandRunner"/> applies the answer, so both must see the same lists in the same order.
 /// </summary>
 internal static class GameActions
 {
-    // With more than these, the player types the number.
+    // Above this many values, the player types the number instead of picking from a list.
     private const int MaxListedNumbers = 24;
 
-    private static List<(string Name, int CatalogId)>? _allCards; // it takes a moment to sort them, and they never change
+    private static List<(string Name, int CatalogId)>? _allCards; // Cached: sorting takes a moment and the list never changes.
 
-    /// <summary>The options of the prompt, and the action that pays with the mana in the pool.</summary>
+    /// <summary>The prompt's options, plus the action that pays with mana from the pool.</summary>
     public static List<IGameAction> OfPrompt(IGame game)
     {
         List<IGameAction> options = game.Prompt?.Options?.Values.SelectMany(gameActions => gameActions)
             .Where(gameAction => gameAction is not null).ToList() ?? [];
 
-        // With a number to choose, OK means "this number": MTGO never sends it alone.
+        // When a number must be chosen, OK means "confirm this number"; MTGO never sends it on its own.
         if (options.OfType<INumericAction>().Any())
             options.RemoveAll(IsOk);
-        // The same for a division of damage: alone, OK would leave it as MTGO proposes. See CommandRunner.
+        // Same for damage assignment: OK alone would accept MTGO's proposed division. See CommandRunner.
         if (options.OfType<ICombatDamageAssignmentAction>().Any())
             options.RemoveAll(IsOk);
         if (options.OfType<IOrderingAction>().Any())
             options.RemoveAll(IsOk);
-        // MTGO keeps this action there all the time, also with an empty pool.
+        // MTGO always keeps this action available, even when the pool is empty.
         if (ManaPoolOf(game)?.ManaAction is IManaPoolAction manaPoolAction && ChoicesOf(game, manaPoolAction).Count > 0)
             options.Add(manaPoolAction);
         return options;
     }
 
-    /// <summary>The button that closes the prompt.</summary>
+    /// <summary>True for the button that closes the prompt.</summary>
     public static bool IsOk(IGameAction gameAction) => gameAction is { ActionType: ActionType.ChooseOption, IsDefault: true };
 
     public static bool IsSupported(IGameAction gameAction) => gameAction.ActionType is ActionType.ChooseOption
@@ -45,15 +45,15 @@ internal static class GameActions
         or ActionType.PayMana or ActionType.DistributeAmongTargets or ActionType.SelectFromList or ActionType.OKWithManaBurnPrompt
         or ActionType.OrderTargets or ActionType.CardSelector or ActionType.WishCard;
 
-    /// <summary>True when the numbers are too many for <see cref="ChoicesOf"/>.</summary>
+    /// <summary>True when there are too many numbers to list in <see cref="ChoicesOf"/>.</summary>
     public static bool HasNumberToType(INumericAction numericAction) =>
         (long)numericAction.Maximum - numericAction.Minimum >= MaxListedNumbers;
 
     /// <summary>
-    /// The values the player must pick one of. Empty for an action that needs none. The catalog id is 0 unless the choice is a
-    /// card to look at.
+    /// The values the player must pick from. Empty for an action that needs no choice. The catalog id is 0 unless the choice
+    /// is a card the player can look at.
     /// </summary>
-    // ponytail: "name a card" makes some 25,000 of them each time the table is read. Cache them if MTGO stutters there.
+    // ponytail: "name a card" builds about 25,000 choices every time the table is read. Cache them if MTGO stutters there.
     public static List<(string Name, int CatalogId, Action Choose)> ChoicesOf(IGame game, IGameAction gameAction)
     {
         switch (gameAction)
@@ -111,18 +111,18 @@ internal static class GameActions
         _ => null,
     };
 
-    /// <summary>MTGO asks later for the targets of an action whose sets are all marked so.</summary>
+    /// <summary>False when every target set is marked PutOnStackWithoutTargets: MTGO asks for those targets later.</summary>
     public static bool NeedsTargets(ICardAction cardAction) =>
         cardAction.Targets?.Any(targetSet => !targetSet.PutOnStackWithoutTargets) == true;
 
-    /// <summary>Only a spell with X leaves the total to the player: there MTGO starts every target at one.</summary>
+    /// <summary>Only X spells let the player assign less than the total; for those, MTGO starts every target at one.</summary>
     public static bool MustAssignAll(ITargetSet targetSet) => targetSet.IsDistributedAmongTargets && !targetSet.StartDamageAmountsAtOne;
 
-    /// <summary>False also for an action that already stands for its modes: see <see cref="ICardAction.GroupName"/>.</summary>
+    /// <summary>Also false for an action that already represents a fixed mode choice; see <see cref="ICardAction.GroupName"/>.</summary>
     public static bool HasModesToChoose(ICardAction cardAction) =>
         !string.IsNullOrEmpty(cardAction.ModeChoiceMapping) && string.IsNullOrEmpty(cardAction.GroupName);
 
-    /// <summary>The modes named by the action's mapping, a string with the digit of each one, as many times as it can be chosen.</summary>
+    /// <summary>The modes listed in the action's mapping: a string holding each mode's digit, repeated once per time it can be chosen.</summary>
     public static List<ChoosableMode> ModesOf(ICardAction cardAction)
     {
         List<int> weights = MtgoPlay.ModeWeightsOf(cardAction);
@@ -139,7 +139,7 @@ internal static class GameActions
             .ToList();
     }
 
-    // As in the text of a card, "{G}": the client draws it.
+    // Same notation as card text, e.g. "{G}"; the client renders it as a symbol.
     private static string SymbolOf(MagicColors color) => $"{{{(color == MagicColors.Blue ? 'U' : color.ToString()[0])}}}";
 
     private static IManaPool? ManaPoolOf(IGame game) => GameCapture.FindLocalPlayer(game)?.ManaPool;
@@ -148,7 +148,7 @@ internal static class GameActions
         (name, catalogId, choose);
 }
 
-/// <summary>One of the "choose one" of a card. The weights of those chosen must stay within the most the card allows.</summary>
+/// <summary>One mode of a modal ("choose one") card. The total weight of the chosen modes must not exceed the card's maximum.</summary>
 internal readonly struct ChoosableMode(byte index, uint id, string text, int maximum, int weight)
 {
     public byte Index { get; } = index;

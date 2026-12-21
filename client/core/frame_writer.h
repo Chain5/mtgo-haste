@@ -7,7 +7,7 @@
 
 namespace haste {
 
-// The frame to write on the pipe: the length, then the message.
+// Serializes a command into a pipe frame: a 32-bit length prefix, then the message.
 std::vector<std::uint8_t> toFrame(const Haste::Protocol::CommandT& command);
 
 } // namespace haste

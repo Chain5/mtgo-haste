@@ -11,8 +11,9 @@ using Shiny.Card.Converters;
 namespace Haste.Agent;
 
 /// <summary>
-/// The mana symbols as MTGO draws them, in the folder "symbols" next to the cards. They are in MTGO's own code: "G" is
-/// green, "a" is ten, "#rg-" is red or green. Each file is named after its characters, see <see cref="FileNameOf"/>.
+/// Renders the mana symbols as MTGO draws them into the "symbols" folder next to the cards. Symbols use MTGO's own
+/// encoding: "G" is green, "a" is ten, "#rg-" is red/green hybrid. Each file is named after its characters; see
+/// <see cref="FileNameOf"/>.
 /// </summary>
 internal static class SymbolImages
 {
@@ -40,9 +41,10 @@ internal static class SymbolImages
         }
     }
 
-    // A file name cannot tell "B" from "b", so it is the number its characters make: 71.png is "G".
+    // File names are case-insensitive on Windows and cannot tell "B" from "b", so the name is the number formed by the
+    // character codes: 71.png is "G".
     private static string FileNameOf(string symbol) => $"{symbol.Aggregate(0, (number, letter) => (number << 8) | letter)}.png";
 
-    // MTGO's own has room only for small ones.
+    // MTGO's default converter only renders small images; this one renders at Size.
     private sealed class SymbolConverter() : ManaCostImageConverter(Size);
 }

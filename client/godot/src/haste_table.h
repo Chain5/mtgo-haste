@@ -1,20 +1,23 @@
 #pragma once
 
-#include <godot_cpp/classes/control.hpp>
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/color_rect.hpp>
 #include <godot_cpp/classes/confirmation_dialog.hpp>
+#include <godot_cpp/classes/control.hpp>
 #include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/label.hpp>
-#include <godot_cpp/classes/panel.hpp>
 #include <godot_cpp/classes/popup_menu.hpp>
 #include <godot_cpp/classes/texture_rect.hpp>
-#include <memory>
-#include <optional>
-#include <unordered_map>
-#include <unordered_set>
-#include <cstdint>
-#include <vector>
 
 #include "card_images.h"
 #include "card_view.h"
@@ -29,6 +32,9 @@
 #include "results_panel.h"
 #include "shortcut_bar.h"
 #include "sideboard_panel.h"
+#include "stack_window.h"
+#include "step_bar.h"
+#include "table_settings.h"
 
 #ifdef _WIN32
 #include "pipe/pipe_client.h"
@@ -36,7 +42,9 @@
 
 namespace haste {
 
-// The game table: plays the game in MTGO through the pipe or, started with `-- --replay=<file.frames>`, shows a recorded one.
+// The game table. It plays the game in MTGO through the pipe or, when started with `-- --replay=<file.frames>`, shows a
+// recorded game. It owns the game state and routes input; the drawing of the step bar, the player panels and the stack
+// window lives in their own files.
 class HasteTable : public godot::Control {
     GDCLASS(HasteTable, godot::Control)
 
@@ -54,19 +62,12 @@ protected:
 
 private:
     struct Drag {
-        CardPlacement placement; // where the card was when it was taken
+        CardPlacement placement; // where the card was when the drag started
         godot::Vector2 start;
         bool hasMoved = false;
     };
 
-    // The stack window, held by its title or by its corner.
-    struct StackDrag {
-        bool isResize = false;
-        godot::Vector2 start;
-        Rect startArea;
-    };
-
-    // What the prompt offers besides MTGO's options, once the game is over.
+    // Prompt buttons that Haste adds to MTGO's options.
     enum class Extra { None, BeginSideboarding, ReturnToLobby, AttackAll };
 
     struct PromptButton {
@@ -75,92 +76,93 @@ private:
         Extra extra = Extra::None;
     };
 
-    // Half of a step in the bar: above, the stop for the opponent's turn; below, the one for ours.
-    struct StepHalf {
-        Haste::Protocol::Phase phase = Haste::Protocol::Phase::Unknown;
-        bool isMine = false;
-
-        bool operator==(const StepHalf&) const = default;
-    };
-
+    // Setup.
     void buildNodes();
+    void buildShortcutsHelp();
+    void buildToolbar();
+    void buildWindowButtons();
     void startReplay(const godot::String& path);
+    // Loads MTGO's stone textures, which the agent copies. Missing ones are retried on the next call.
+    void loadStones();
+
+    // Messages from the agent or the replay.
     void readPipe();
     void handle(const Haste::Protocol::Envelope& envelope);
-    void syncCards();
+
+    // Input.
     void click(float x, float y);
+    // On a card it only shows the card big. Elsewhere it cancels what was started or, if nothing was, opens the menu.
     void rightClick(const godot::Vector2& position);
     void pressKey(const godot::InputEventKey& key);
-    // A card in the hand is played when the button is released: on the card itself, or over the battlefield.
+    void pressShortcut(godot::Key keycode);
+    void onMouseMotion(const godot::Vector2& position);
+    void onMouseWheel(godot::MouseButton button, const godot::Vector2& position);
+    // A card in the hand is played when the button is released on the card itself or over the battlefield.
     bool startDrag(const godot::Vector2& position);
     void drag(const godot::Vector2& position);
     void drop(const godot::Vector2& position);
     bool isDragging() const { return drag_ && drag_->hasMoved; }
     void clickCard(std::int32_t cardId, Interaction::Click click = Interaction::Click::Use);
     void reorderHand(std::int32_t cardId, float x);
-    // False when there is no damage to divide there.
+    // False when there is no damage to divide at (x, y).
     bool clickDamage(float x, float y);
     void cancel();
-    void openPile(std::optional<Pile> pile, int firstRow = 0);
-    void showOpenPile(int childIndex);
-    void sendCommand(Haste::Protocol::PassMode pass = Haste::Protocol::PassMode::Once);
-    void send(Haste::Protocol::CommandT& command);
-    void sendMenu(int menuKind); // a MenuKind, as the signals of Godot can carry it
-    void sendStop(const StepHalf& stepHalf, bool isYield);
+    // False while the player is typing, when keys are letters.
+    bool isKeyHeld(godot::Key key) const;
+    // 0 is the edge between the left column and the battlefields, 1 the edge before the chat.
+    std::optional<int> columnEdgeAt(const godot::Vector2& position) const;
+    void showCursor();
+
+    // Menus.
     void openMenu(const godot::Vector2& position);
+    void openChatMenu(const godot::Vector2& position);
     void onMenuPressed(int id);
     void toggleFullScreen();
-    // Its button shows what a click does: leave the full screen, or go back to it.
+    // Updates the window button to show what a click does: leave full screen, or enter it.
     void showWindowMode();
-    bool isKeyHeld(godot::Key key) const;
-    std::optional<StepHalf> stepHalfAt(const godot::Vector2& position) const;
-    bool isOn(Haste::Protocol::MenuKind menuKind) const;
+
+    // Commands to the agent.
+    void sendCommand(Haste::Protocol::PassMode pass = Haste::Protocol::PassMode::Once);
+    void send(Haste::Protocol::CommandT& command);
+    void sendMenu(int menuKind); // an int, because Godot signals cannot carry a MenuKind
+    void sendStop(const StepHalf& stepHalf, bool isYield);
+    void pressExtra(Extra extra);
+    // Attack All sends one attacker at a time, each after MTGO has applied the previous one.
+    void attackNext();
+
+    // Updating the nodes from the game state.
+    void syncCards();
     void showInteraction();
     void showPictures();
     godot::Ref<godot::Texture2D> pictureOf(const Haste::Protocol::CardT& card);
     void showSideboard();
-    // Under the mouse for a while, or with Q or the right button: the card big. Never while something is dragged.
-    void updatePreview(double delta);
-    // The edge between the left column and the battlefields is 0, the one before the chat 1.
-    std::optional<int> columnEdgeAt(const godot::Vector2& position) const;
-    // With the mana symbols in it, "{G}", as pictures.
-    // From its line firstLine on. Returns how many lines the whole text takes.
-    int drawText(const std::string& text, const Rect& area, int fontSize, int maxLines, const godot::Color& color, int firstLine = 0);
-    // Where the mouse can take the stack window: by its title to move it, by its corner to size it.
-    enum class StackGrip { None, Title, Corner };
-    StackGrip stackGripAt(const godot::Vector2& position) const;
-    void showCursor();
-    // MTGO's stone, copied by the agent: those that are not there yet are looked for again.
-    void loadStones();
+    // Shown once when the game ends; the player may close it. Its button follows what MTGO offers next.
+    void showResults();
     void showLog();
-    void drawFields();
-    void drawStepBar();
-    void drawPileIcons();
-    void drawPlayer(const Haste::Protocol::PlayerT& player, const Rect& area);
-    void drawPrompt(const Rect& area);
+    void openPile(std::optional<Pile> pile, int firstRow = 0);
+    void showOpenPile(int childIndex);
+    // Shows the card big after hovering for a while, or at once with Q or the right button. Never during a drag.
+    void updatePreview(double delta);
+    void saveSettings();
+
+    // Drawing.
     void drawTitleBar();
     void drawFrames();
+    void drawFields();
+    void drawPileIcons();
     void drawGraveyardEdges();
-    void drawCounts(const Haste::Protocol::PlayerT& player, const PanelLayout& panel);
-    // Stone, as MTGO's table: the color with grain on it.
+    void drawPlayer(const Haste::Protocol::PlayerT& player);
+    void drawPrompt(const Rect& area);
+    // MTGO's stone texture when the agent has copied it, otherwise the color with grain on it.
     void drawStone(const Rect& area, const godot::Color& color, float grainAlpha, const godot::Ref<godot::Texture2D>& stone);
+
+    // Queries.
+    bool isOn(Haste::Protocol::MenuKind menuKind) const;
+    bool isGameOver() const;
     std::vector<PromptButton> promptButtons() const;
     std::vector<Rect> promptButtonAreas(const std::vector<PromptButton>& buttons) const;
-    void pressExtra(Extra extra);
-    bool isGameOver() const;
-    void showResults();
-    void showStackWindow();
-    std::optional<Rect> stackWindow() const;
-    bool startStackDrag(const godot::Vector2& position);
-    void loadSettings();
-    void saveSettings();
-    void pressShortcut(godot::Key keycode);
-    void openChatMenu(const godot::Vector2& position);
-    TableOptions tableOptions() const { return {isRedZoneAlwaysOpen_, isStepBarShown_, leftShare_, rightShare_}; }
-    // A creature of ours that can attack and does not yet: its card and the action that attacks the opponent.
-    std::optional<std::pair<std::int32_t, std::uint32_t>> nextAttacker() const;
-    // Attack All: one attacker at a time, each after MTGO has taken the one before.
-    void attackNext();
+    std::optional<StepHalf> stepHalfAt(const godot::Vector2& position) const;
+    std::optional<Rect> stackWindowArea() const;
     const Rect& panelOf(const Haste::Protocol::PlayerT& player) const;
     int shownClockSeconds(const Haste::Protocol::PlayerT& player) const;
 
@@ -168,6 +170,8 @@ private:
     Interaction interaction_;
     Sideboard sideboard_;
     TableLayout layout_;
+    TableSettings settings_;
+    StackWindow stackWindow_;
     std::unordered_map<std::int32_t, CardView*> cardViews_; // owned by the scene tree
     CardImages cardImages_;
     CardImages symbolImages_; // by TextPiece.symbolId
@@ -175,14 +179,16 @@ private:
     std::array<godot::Ref<godot::Texture2D>, IconCount> icons_; // by Icon
     std::unordered_set<std::int32_t> playableCardIds_;
     std::optional<Drag> drag_;
-    std::optional<CardPlacement> heldCard_; // where the player has put a card, until MTGO answers
+    std::optional<CardPlacement> heldCard_; // where the player dropped a card, until MTGO answers
     std::vector<std::int32_t> handOrder_;
     std::optional<Pile> openPile_;
     int pileRow_ = 0;
-    godot::ColorRect* pileBackground_ = nullptr; // behind the cards of the open pile; owned by the scene tree
-    godot::Label* pileTitle_ = nullptr; // its child
-    godot::TextureRect* preview_ = nullptr; // the card under the mouse, big; owned by the scene tree
-    ChatPanel* chatPanel_ = nullptr; // these are owned by the scene tree too
+
+    // Child nodes, all owned by the scene tree.
+    godot::ColorRect* pileBackground_ = nullptr; // behind the cards of the open pile
+    godot::Label* pileTitle_ = nullptr; // child of pileBackground_
+    godot::TextureRect* preview_ = nullptr; // the card under the mouse, big
+    ChatPanel* chatPanel_ = nullptr;
     ChoicePanel* choicePanel_ = nullptr;
     SideboardPanel* sideboardPanel_ = nullptr;
     godot::PopupMenu* menu_ = nullptr;
@@ -191,38 +197,27 @@ private:
     godot::Button* fullScreenButton_ = nullptr;
     godot::Button* closeButton_ = nullptr;
     std::vector<godot::Button*> toolbarButtons_;
-    godot::Panel* stackPanel_ = nullptr; // behind the cards of the stack
     ResultsPanel* resultsPanel_ = nullptr;
     ShortcutBar* shortcutBar_ = nullptr;
+
     godot::Ref<godot::Texture2D> grain_;
-    // MTGO's own, copied by the agent; without them, grain_ over a plain color.
+    // MTGO's stone textures, copied by the agent. Without them, grain_ is drawn over a plain color.
     godot::Ref<godot::Texture2D> fieldStone_;
     godot::Ref<godot::Texture2D> activeFieldStone_;
     godot::Ref<godot::Texture2D> combatStone_;
-    godot::Ref<godot::Font> serif_; // MTGO's, for the life, the steps and the titles
-    std::optional<godot::Rect2> stackShare_; // where the player put the stack window, in shares of the table
-    std::optional<StackDrag> stackDrag_;
-    std::unordered_map<std::int32_t, Mark> marks_; // the sources and targets of what is on the stack, cards or players
-    // The settings menu, as MTGO's.
-    bool isRedZoneAlwaysOpen_ = false;
-    bool isStepBarShown_ = true;
-    bool areAnimationsOn_ = true;
-    bool isChatShown_ = true;
-    bool isLogShown_ = true;
-    bool isIgnoringChat_ = false;
-    float leftShare_ = TableOptions{}.leftShare;
-    float rightShare_ = TableOptions{}.rightShare;
-    std::optional<int> columnDrag_; // which edge is being dragged
+    godot::Ref<godot::Font> serif_; // MTGO's font for the life totals, the steps and the titles
+    // Sources and targets of what is on the stack, cards or players.
+    std::unordered_map<std::int32_t, Mark> marks_;
+    std::optional<int> columnDrag_; // the edge being dragged
     double hoverSeconds_ = 0;
-    // The prompt's text scrolls with the wheel when it does not fit over its buttons.
+    // The prompt text scrolls with the mouse wheel when it does not fit above the buttons.
     int promptFirstLine_ = 0;
-    int promptHiddenLines_ = 0; // set by drawPrompt: how far it can scroll
-    std::string promptText_; // the text promptFirstLine_ is of // on the same card, with no button held
+    int promptHiddenLines_ = 0; // set by drawPrompt: how far the text can scroll
+    std::string promptText_; // the text promptFirstLine_ refers to
     bool isAttackingAll_ = false;
-    std::int32_t attackerSentId_ = 0; // the last one sent by Attack All
-    bool areStepsLocked_ = false;
-    bool isSideboardBegun_ = false; // after the Results of the game
-    std::int32_t resultsGameId_ = 0; // the game whose Results were shown
+    std::int32_t attackerSentId_ = 0; // the last attacker sent by Attack All
+    bool isSideboardBegun_ = false; // set after the game results
+    std::int32_t resultsGameId_ = 0; // the game whose results were shown
     std::optional<StepHalf> hoveredStepHalf_;
     godot::Vector2 mousePosition_ = {-1, -1};
     std::int32_t hoveredCardId_ = 0;
@@ -235,7 +230,7 @@ private:
     FrameReader frameReader_;
     Inbox inbox_;
 #ifdef _WIN32
-    std::unique_ptr<PipeClient> pipeClient_; // after inbox_: its thread must stop first
+    std::unique_ptr<PipeClient> pipeClient_; // declared after inbox_, so it is destroyed first and its thread stops before inbox_ goes
 #endif
 };
 

@@ -1,5 +1,13 @@
+FetchContent_Declare(doctest
+  GIT_REPOSITORY https://github.com/doctest/doctest.git
+  GIT_TAG v2.5.3
+  GIT_SHALLOW ON
+  SYSTEM
+  EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(doctest)
+
 add_executable(haste_core_tests core/core_tests.cpp)
-target_link_libraries(haste_core_tests PRIVATE haste_core haste_warnings)
+target_link_libraries(haste_core_tests PRIVATE haste_core haste_warnings doctest::doctest)
 add_test(NAME core COMMAND haste_core_tests)
 
 # C# writes the frames with the agent's own code, C++ reads them back.

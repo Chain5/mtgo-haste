@@ -6,14 +6,14 @@ using WotC.MtGO.Client.Model.Play;
 
 namespace Haste.Agent;
 
-/// <summary>Tells the client when the player can change their deck between two games, and takes the new deck.</summary>
+/// <summary>Tells the client when the player can sideboard between games, and submits the new deck.</summary>
 internal sealed class SideboardSession(IMatch _match)
 {
     private static SideboardSession? _current;
 
     private bool _hasAskedForDeck;
 
-    /// <summary>For a client that has just connected.</summary>
+    /// <summary>Sends the current state to a client that has just connected.</summary>
     public static void SendCurrent() => _current?.Refresh();
 
     public static void RunCommand(CommandT command)
@@ -39,7 +39,7 @@ internal sealed class SideboardSession(IMatch _match)
 
     private string? Submit(CommandT command) => SideboardDeck.Submit(_match, command.MainDeckIds ?? []);
 
-    // MTGO tells it in the middle of a change: the match is read after it.
+    // MTGO raises these events mid-update, so read the match only after the current dispatcher work completes.
     private void RefreshLater() => Application.Current.Dispatcher.BeginInvoke(new System.Action(() => AgentLog.Guard(Refresh)));
 
     private void Refresh()
@@ -58,10 +58,10 @@ internal sealed class SideboardSession(IMatch _match)
         _current = this;
         SideboardingT sideboarding = SideboardDeck.Read(_match);
         AgentLog.Write($"Sideboarding: {_match.Status}, {sideboarding.Cards.Count} cards, {sideboarding.SecondsLeft} s");
-        // As MTGO's own window does, for a deck it does not have or has only in part.
+        // Request the deck when MTGO has none or only part of it, as MTGO's own window does.
         if (!_hasAskedForDeck && sideboarding.Cards.Sum(card => card.MainCount) < Math.Max(1, sideboarding.MinimumMain))
         {
-            _hasAskedForDeck = true; // It comes with DeckForSideboardingChanged.
+            _hasAskedForDeck = true; // The deck arrives with DeckForSideboardingChanged.
             MtgoPlay.RequestDeck(_match);
         }
         sideboarding.Cards.ForEach(card => AgentLog.Guard(() => CardImages.Request(card.CatalogId)));

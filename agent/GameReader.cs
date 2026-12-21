@@ -13,8 +13,8 @@ using ProtocolAction = Haste.Protocol.ActionT;
 namespace Haste.Agent;
 
 /// <summary>
-/// Turns one game into protocol updates: the first is a snapshot, the next ones hold only what changed. It never changes
-/// the game, and it never names a card the local player cannot see.
+/// Converts one game into protocol updates: the first is a snapshot, later ones hold only what changed. It never
+/// modifies the game and never reveals the name of a card hidden from the local player.
 /// </summary>
 public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops = null)
 {
@@ -27,18 +27,18 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
     private int _readLogCount;
     private int _readChatCount;
     private ulong _sequence;
-    private bool _canSpellsCostLess; // because of something on the battlefield
+    private bool _canSpellsCostLess; // True when a permanent on the battlefield may reduce spell costs.
 
     /// <summary>
-    /// The last update that changed the prompt or a card. Who has seen it knows what they are answering to: after it, only
-    /// clocks and other totals of the players have moved.
+    /// Sequence number of the last update that changed the prompt or a card. Clients compare against it to know whether
+    /// their command still matches the table; later updates only change clocks and player totals.
     /// </summary>
     public ulong TableSequence { get; private set; }
 
-    /// <summary>The text of each picture the cards have asked for, by CardT.PictureId.</summary>
+    /// <summary>The rules text behind each requested picture, keyed by CardT.PictureId.</summary>
     public Dictionary<int, string> PictureTexts { get; } = [];
 
-    /// <summary>The whole game as last read, for a client that connects now. The next update follows it.</summary>
+    /// <summary>The full game state as last read, for a newly connected client. The next update continues from it.</summary>
     public UpdateT LastSnapshot() => new()
     {
         Sequence = _sequence,
@@ -49,8 +49,8 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         ChatLines = _chatLines,
     };
 
-    /// <summary>Null when nothing changed.</summary>
-    // ponytail: reads every card every time (1 ms, 31 at worst). Subscribe to the card events if MTGO stutters.
+    /// <summary>Returns null when nothing changed.</summary>
+    // ponytail: reads every card on every call (about 1 ms, 31 ms worst case). Subscribe to card events if MTGO stutters.
     public UpdateT? ReadUpdate()
     {
         GameInfoT gameInfo = ReadGameInfo();
@@ -65,7 +65,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         foreach (IGameCard gameCard in gameCards)
         {
             CardT card = ReadCard(gameCard);
-            card.Id = card.Id >= 0 ? card.Id : nextRevealedId--; // MTGO gives -1 to every revealed card
+            card.Id = card.Id >= 0 ? card.Id : nextRevealedId--; // MTGO gives every revealed card id -1; make them unique.
             cards[card.Id] = (card, ToBytes(Card.Pack(_builder, card)));
         }
 
@@ -90,7 +90,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         return update;
     }
 
-    // By name and not by number: an MTGO update that inserts a value would silently shift all the others.
+    // Mapped by name, not by number: an MTGO update that inserts an enum value would silently shift all the others.
     internal static TProtocol ToProtocol<TProtocol>(Enum mtgoValue)
         where TProtocol : struct =>
         Enum.TryParse(mtgoValue.ToString(), out TProtocol protocolValue) && Enum.IsDefined(typeof(TProtocol), protocolValue)
@@ -113,7 +113,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         return chatLines;
     }
 
-    // As MTGO writes it, in the player's own way: "10:08" or "4:17 PM".
+    // Formatted like MTGO does, in the player's locale: "10:08" or "4:17 PM".
     private static string TimeOf(DateTime timestamp) =>
         (timestamp.Kind == DateTimeKind.Utc ? timestamp.ToLocalTime() : timestamp).ToShortTimeString();
 
@@ -122,7 +122,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
 
     private static byte Seat(IGamePlayer? player) => (byte)(player?.SeatNumber ?? 0);
 
-    // PlusOnePlusZero is +1/+0.
+    // Converts names such as PlusOnePlusZero to +1/+0.
     private static string NameOf(WotC.MtGO.Client.Model.Play.Counter counter)
     {
         Match match = Regex.Match(counter.ToString(), "^(Plus|Minus)(Zero|One|Two)(Plus|Minus)(Zero|One|Two)$");
@@ -188,7 +188,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
             .Where(entry => _game.GetPlayerByServerIndex(entry.Key) == gamePlayer).Sum(entry => entry.Value) ?? 0,
     };
 
-    // A dungeon has a line for each room: "Cave Entrance @- Scry 1."
+    // A dungeon's rules text has one line per room: "Cave Entrance @- Scry 1."
     private static string? DungeonRoomOf(IGameCard gameCard)
     {
         MatchCollection rooms = Regex.Matches(gameCard.RulesText ?? "", @"^(.+?) @- ", RegexOptions.Multiline);
@@ -261,13 +261,13 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         return card;
     }
 
-    // Only for a card with nothing printed on it: the changes to the others are too many to draw.
+    // Only for cards with no printed rules text (such as tokens): text changes on other cards are too many to render.
     private int PictureIdOf(IGameCard gameCard)
     {
         if (gameCard.Definition is null || gameCard.IsFaceDown || !string.IsNullOrWhiteSpace(gameCard.Definition.RulesText))
             return 0;
 
-        // What was added in the game goes first, between the marks of MTGO for its color.
+        // Abilities added during the game come first, wrapped in MTGO's @g color markers.
         List<string> added = gameCard.AddedAbilities?
             .Where(ability => ability.Value != MagicCardAbility.TokenThatDoesNotLookLikeOne && !string.IsNullOrWhiteSpace(ability.Name))
             .Select(ability => ability.Name).ToList() ?? [];
@@ -276,7 +276,8 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         if (string.IsNullOrWhiteSpace(text))
             return 0;
 
-        // FNV-1a, the same at every start, as the pictures stay on the disk. Negative: never a catalog id.
+        // FNV-1a: stable across restarts, because the images persist on disk. The high bit is set so the id is negative and
+        // never collides with a catalog id.
         uint hash = 2166136261;
         foreach (char letter in $"{gameCard.Definition.Id}:{text}")
         {
@@ -309,7 +310,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         };
         if (gameAction is ICombatDamageAssignmentAction combatDamageAssignmentAction)
         {
-            action.Name = "OK"; // MTGO gives it no name
+            action.Name = "OK"; // MTGO leaves this action unnamed.
             action.IsDefault = true;
             action.Damage = combatDamageAssignmentAction.Distributions.Select(distribution => new DamageShareT
             {
@@ -321,7 +322,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         }
         if (gameAction is IOrderingAction orderingAction)
         {
-            action.Name = "OK"; // the same
+            action.Name = "OK"; // Unnamed too.
             action.IsDefault = true;
             action.OrderedIds = orderingAction.OrderedTargets.Select(gameCard => gameCard.Id).ToList();
         }
@@ -347,7 +348,7 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         }
         else if (modes.Count > 0)
         {
-            // MTGO lists the same action once for every combination of modes: the name alone would not tell them apart.
+            // MTGO lists the same action once per mode combination, so the name alone would not tell them apart.
             action.Name = string.Join(" + ", modes.SelectMany(mode => Enumerable.Repeat(mode.Text, mode.Maximum)));
         }
 

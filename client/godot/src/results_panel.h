@@ -1,13 +1,14 @@
 #pragma once
 
 #include <functional>
+
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/panel_container.hpp>
 
 namespace haste {
 
-// MTGO's "Results" window at the end of a game: who won, and what comes next.
+// MTGO's "Results" window at the end of a game: who won and what comes next.
 class ResultsPanel : public godot::PanelContainer {
     GDCLASS(ResultsPanel, godot::PanelContainer)
 

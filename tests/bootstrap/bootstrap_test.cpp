@@ -1,13 +1,13 @@
-#include <windows.h>
-
 #include <cstdio>
+
+#include <windows.h>
 
 int wmain(int argumentCount, wchar_t** arguments) {
     if (argumentCount != 2) {
         std::fputs("Usage: bootstrap_test <Haste.Bootstrap.dll>\n", stderr);
         return 2;
     }
-    const HMODULE mscoree = LoadLibraryW(L"mscoree.dll"); // the fake one, next to this executable
+    const HMODULE mscoree = LoadLibraryW(L"mscoree.dll"); // the fake one next to this executable
     const HMODULE bootstrap = LoadLibraryW(arguments[1]);
     if (mscoree == nullptr || bootstrap == nullptr) {
         std::fputs("bootstrap test: a DLL did not load\n", stderr);

@@ -30,7 +30,7 @@ internal static class GameWatcher
         });
         playerEventManager.ReplayEventCreated += (_, created) => AgentLog.Guard(() => WatchGame(created.Replay));
 
-        // A match that is already open raises no event any more, and only this private field lists it.
+        // Matches that were already open raise no further events; only this private field lists them.
         FieldInfo? openMatchesField =
             playerEventManager.GetType().GetField("m_openMatchesByEventId", BindingFlags.Instance | BindingFlags.NonPublic);
         if (openMatchesField?.GetValue(playerEventManager) is IDictionary openMatches)

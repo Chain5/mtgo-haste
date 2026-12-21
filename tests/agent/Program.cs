@@ -14,12 +14,12 @@ using WotC.MtGO.Client.Model.Play.Enums;
 using WotC.MTGO.Common;
 using MtgoCounter = WotC.MtGO.Client.Model.Play.Counter;
 
-// GameCapture and GameReader against a made-up game, implemented by proxies over MTGO's own interfaces.
+// Tests GameCapture and GameReader against a fake game built from proxies over MTGO's own interfaces.
 
 IGamePlayer localPlayer = Fake<IGamePlayer>(("SeatNumber", 1), ("Life", 20), ("User", Fake<IUser>(("IsMe", true))));
 IGamePlayer opponent = Fake<IGamePlayer>(("SeatNumber", 2), ("Life", 20), ("User", Fake<IUser>()));
 
-// Like MTGO's own pool: enumerating it throws.
+// Like MTGO's real mana pool, enumerating this one throws.
 IManaPool manaPool = Fake<IManaPool>();
 FakeObject.Of(manaPool).GetItem = color => color == MagicColors.Blue
     ? [Fake<IManaPoolItem>(("Amount", 2), ("Color", MagicColors.Blue))]
@@ -65,7 +65,7 @@ Check(JsonText.Of(new Dictionary<string, object?> { ["a\"b\n"] = new List<object
 IGame otherGame = Fake<IGame>(("Players", new List<IGamePlayer> { opponent }), ("LocalPlayerIndex", 0));
 Check(GameCapture.FindLocalPlayer(otherGame) is null, "in somebody else's game nobody is the local player");
 
-// The same game through the protocol.
+// The same game, read through the protocol.
 FakeObject.Of(morph)["IsTapped"] = false;
 FakeObject.Of(game)["CurrentPhase"] = GamePhase.Upkeep;
 GameReader gameReader = new(game);
@@ -92,7 +92,7 @@ Check(gameReader.TableSequence == 2, "a card that changed makes older answers st
 FakeObject.Of(opponent)["Life"] = 16;
 Check(gameReader.ReadUpdate()!.Sequence == 3 && gameReader.TableSequence == 2, "a life total or a clock does not");
 
-// A token has its text only in the game.
+// A token's rules text exists only in the game, not in its card definition.
 IGameCard clue = FakeCard(50, "Clue Token", localPlayer, CardZone.Battlefield);
 FakeObject.Of(clue)["Definition"] = Fake<ICardDefinition>(("Id", 136058));
 cards.Add(clue);
@@ -107,7 +107,7 @@ FakeObject.Of(clue)["Definition"] = Fake<ICardDefinition>(("Id", 136058), ("Rule
 Check(ReadClue().PictureId == 0, "a printed text is already in the usual picture");
 cards.Remove(clue);
 
-// Commands. MTGO's ExecuteAction is replaced by one that writes down what it was asked to send.
+// Commands. MTGO's ExecuteAction is replaced by a stub that records what it was asked to send.
 List<string> sent = [];
 FakeObject.Of(game).Methods["ExecuteAction"] = arguments =>
 {
@@ -152,7 +152,7 @@ foreach ((string name, object value) in new (string, object)[]
 {
     FakeObject.Of(modalAction)[name] = value;
 }
-List<ITargetSet> allTargetSets = modalAction.Targets.ToList();
+var allTargetSets = modalAction.Targets.ToList();
 FakeObject.Of(modalAction).Methods["ResetModalInformation"] = _ =>
 {
     FakeObject.Of(modalAction)["ModeChoiceMapping"] = "01";
@@ -167,7 +167,7 @@ Check(Run(new() { CardId = 20, Modes = [1], Targets = [Targets(1, 4)] }) is null
 Check(Run(new() { CardId = 20, Modes = [0, 1], Targets = [Targets(1, 4)] }) is not null, "no more modes than allowed");
 Check(modalAction.Targets.Count == 2, "a refusal leaves the modes as they were");
 
-// Mystic Confluence: choose three, also the same one more than once, and each time it asks for its targets again.
+// Mystic Confluence: choose three modes, possibly the same one more than once; each choice asks for its own targets.
 ITargetSet firstBounce = FakeTargetSet(1, 1, [bear, wolf], ("RelatedPropertyKey", 100u));
 MtgoPlay.Copies[firstBounce] = FakeTargetSet(1, 1, [bear, wolf], ("RelatedPropertyKey", 100u));
 ICardAction confluence = FakeCardAction("Cast", firstBounce);
@@ -197,7 +197,7 @@ Check(Run(new() { CardId = 20, Modes = [0, 0, 1], Targets = [Targets(0, 7), Targ
 MtgoPlay.ModeWeights = [];
 GiveAction(spell, modalAction);
 
-// The prompt: OK, then the mana in the pool.
+// The prompt: an OK button, then the mana in the pool.
 IGameAction okAction = Fake<IGameAction>(("Name", "OK"), ("ActionType", ActionType.ChooseOption), ("IsDefault", true));
 IGamePrompt prompt = Fake<IGamePrompt>(
     ("Text", "Pay {U}"), ("Options", new Dictionary<ActionType, IList<IGameAction>> { [ActionType.ChooseOption] = [okAction] }));
@@ -215,7 +215,7 @@ Check(Run(new() { ActionId = 1, Choice = 1 }) is not null, "a choice that does n
 FakeObject.Of(manaPool).GetItem = _ => [];
 Check(gameReader.ReadUpdate()!.Game.Prompt.Options.Count == 1, "with an empty pool there is nothing to pay with");
 
-// Combat damage: 3 from an attacker, at least 1 to the bear.
+// Combat damage: an attacker deals 3, at least 1 of it to the bear.
 IDistribution bearShare = Fake<IDistribution>(("Target", bear), ("Minimum", 1), ("Maximum", 3), ("Value", 3));
 IDistribution wolfShare = Fake<IDistribution>(("Target", wolf), ("Minimum", 0), ("Maximum", 3), ("Value", 0));
 FakeObject.Of(game)["Prompt"] = Fake<IGamePrompt>(("Text", "Assign"), ("Options", new Dictionary<ActionType, IList<IGameAction>>
@@ -279,7 +279,7 @@ FakeObject.Of(bear)["Counters"] = new Dictionary<MtgoCounter, int>
 };
 Check(gameReader.ReadUpdate()!.Cards.Single().Counters.Select(counter => counter.Name).SequenceEqual(["+1/+1", "-0/-2", "charge"]), "counters have their printed name");
 
-// What an action costs.
+// Mana costs of actions.
 Check(CostOf("Cast", CardZone.Hand) == "1R", "a spell costs what is on the card");
 Check(CostOf("Cast", CardZone.Graveyard, "Flashback {2R}") == "2R", "from the graveyard, its flashback");
 Check(CostOf("Cast", CardZone.Hand, "You may sacrifice two Mountains rather than pay this spell's mana cost.") == "", "or who knows");
@@ -349,8 +349,8 @@ Check(RunMenu(new() { Kind = CommandKind.Chat, Text = " " }) is not null && chat
 FakeObject.Of(game)["IsReplay"] = true;
 Check(Run(new() { ActionId = 0 }) is not null, "nothing is ever sent from a replay");
 
-// Commands come from outside: only a whole, valid one is accepted.
-byte[] commandFrame = File.ReadAllBytes(args[0]); // written by tests/core/core_tests.cpp
+// Commands come from outside the process: only complete, valid frames are accepted.
+byte[] commandFrame = File.ReadAllBytes(args[0]); // Written by tests/core/core_tests.cpp.
 CommandT? readCommand = CommandReader.Read(new MemoryStream(commandFrame));
 Check(readCommand is { Sequence: 5, CardId: 20 } && readCommand.Targets.Single().TargetIds.SequenceEqual([7, 7, 9]), "a command is read back");
 Check(CommandReader.Read(new MemoryStream(commandFrame, 0, commandFrame.Length - 1)) is null, "a client that left half way sent nothing");
@@ -358,7 +358,7 @@ Check(IsRejected([255, 255, 255, 255]), "an enormous frame is rejected before it
 Check(IsRejected([8, 0, 0, 0, 255, 255, 255, 127, 1, 2, 3, 4]), "garbage is rejected");
 Check(IsRejected(ProtocolWriter.ToFrame(new HelloT())), "a message that is not a command is rejected");
 
-// Between two games: a deck of 3 Shock and 1 Island, with 2 Negate in the sideboard.
+// Sideboarding between games: a main deck of 3 Shock and 1 Island, with 2 Negate in the sideboard.
 IDeck FakeDeck(Dictionary<string, List<ICardQuantityPair>> regions)
 {
     IDeck deck = Fake<IDeck>(("Format", Fake<IPlayFormat>(("MinimumDeckSize", 4), ("MaximumSideboardSize", 2), ("Type", PlayFormatType.Constructed))));
@@ -479,7 +479,7 @@ string CostOf(string actionName, CardZone zone, string rulesText = "")
 static ICardAction FakeCardAction(string name, params ITargetSet[] targetSets) => Fake<ICardAction>(
     ("Name", name), ("ActionType", ActionType.CardAction), ("Targets", targetSets.ToList()));
 
-// Like MTGO's: a chosen target is not legal any more, and the distribution starts at one.
+// Behaves like MTGO's: a chosen target is no longer legal, and its distributed amount starts at one.
 static ITargetSet FakeTargetSet(int minimum, int maximum, List<IGameCard> legalTargets, params (string Name, object Value)[] values)
 {
     List<ITargetable> currentTargets = [];
@@ -514,7 +514,7 @@ static string DescribeCardAction(ICardAction cardAction)
     string description = cardAction.Name + modes + targets;
     foreach (ITargetSet targetSet in cardAction.Targets)
     {
-        targetSet.CurrentTargets.ToList().ForEach(targetSet.RemoveTarget); // as MTGO does after sending
+        targetSet.CurrentTargets.ToList().ForEach(targetSet.RemoveTarget); // MTGO clears the targets after sending.
     }
     return description;
 }
@@ -548,7 +548,7 @@ static ICardZone FakeZone(IEnumerable<IGameCard> cards)
     return cardZone;
 }
 
-/// <summary>Answers every property with the value it was given, or with the default of its type.</summary>
+/// <summary>Returns the configured value for every property, or the type's default when none was set.</summary>
 public class FakeObject : DispatchProxy
 {
     private readonly Dictionary<string, object> _values = [];

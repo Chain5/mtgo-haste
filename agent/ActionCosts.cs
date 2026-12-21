@@ -7,8 +7,9 @@ using WotC.MtGO.Client.Model.Play;
 namespace Haste.Agent;
 
 /// <summary>
-/// What an action costs in mana. MTGO does not say it: it is on the card for a spell, and in the text for an ability. When
-/// it may really cost less than is written the answer is empty, so that the client never hides something playable.
+/// Computes the mana cost of an action. MTGO does not expose it: for a spell it comes from the card, for an ability from
+/// the ability text. When the real cost may be lower than the printed one, the result is empty so the client never hides
+/// something playable.
 /// </summary>
 internal static class ActionCosts
 {
@@ -36,9 +37,9 @@ internal static class ActionCosts
             };
         }
         if (name.StartsWith("When", StringComparison.Ordinal) || name.StartsWith("At ", StringComparison.Ordinal))
-            return ""; // a triggered ability: a cost in its text comes later
+            return ""; // Triggered ability: any cost in its text is asked for later.
 
-        // "{1}, {T}: Add {W}." or "Forestcycling {1}".
+        // Examples: "{1}, {T}: Add {W}." or "Forestcycling {1}".
         return string.Concat(Symbols.Matches(name.Split(':')[0]).Cast<Match>()
             .Select(match => match.Groups[1].Value)
             .Where(symbol => symbol is not ("T" or "Q" or "E")));

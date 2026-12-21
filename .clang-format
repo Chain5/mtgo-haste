@@ -1,0 +1,33 @@
+# The C++ style of the repository. Format a file with: clang-format -i <file>
+BasedOnStyle: LLVM
+Standard: c++20
+ColumnLimit: 140
+IndentWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: None
+FixNamespaceComments: true
+PointerAlignment: Left
+ReferenceAlignment: Left
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortLambdasOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: true
+IndentCaseLabels: false
+BreakBeforeBinaryOperators: NonAssignment
+BreakConstructorInitializers: BeforeColon
+AlignAfterOpenBracket: Align
+AlignOperands: DontAlign
+AlignTrailingComments: false
+SpaceBeforeCpp11BracedList: false
+Cpp11BracedListStyle: true
+# Own header first, then the standard library, third-party headers (<...>) and project headers ("...").
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<[a-z_]+>$'
+    Priority: 1
+  - Regex: '^<'
+    Priority: 2
+  - Regex: '^"'
+    Priority: 3
+SortIncludes: CaseSensitive

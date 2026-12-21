@@ -1,8 +1,9 @@
-#include <windows.h>
-
 #include <cwchar>
 
-// No anonymous namespace: GCC would see that nothing here calls these methods and empty their vtable slots.
+#include <windows.h>
+
+// No anonymous namespace: GCC would see that nothing in this file calls these methods and would empty their vtable
+// slots.
 static bool hasStartedAgent = false;
 
 struct FakeUnknown : IUnknown {
@@ -11,7 +12,7 @@ struct FakeUnknown : IUnknown {
     ULONG STDMETHODCALLTYPE Release() override { return 1; }
 };
 
-// One per method the bootstrap must not call, in the order of the real interface.
+// A placeholder for each method the bootstrap must not call, in the order of the real interface.
 #define UNEXPECTED(method) \
     virtual HRESULT STDMETHODCALLTYPE method() { return E_NOTIMPL; }
 

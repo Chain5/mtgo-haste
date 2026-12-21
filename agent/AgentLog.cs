@@ -3,7 +3,7 @@ using System.IO;
 
 namespace Haste.Agent;
 
-/// <summary>Appends to %LOCALAPPDATA%\Haste\agent.log. Never throws: a logging problem must not reach MTGO.</summary>
+/// <summary>Appends to %LOCALAPPDATA%\Haste\agent.log. Never throws, so a logging failure cannot crash MTGO.</summary>
 internal static class AgentLog
 {
     public static readonly string Folder =
@@ -11,7 +11,7 @@ internal static class AgentLog
 
     private static readonly object WriteLock = new();
 
-    /// <summary>Runs code called by MTGO: an exception is logged and never reaches it.</summary>
+    /// <summary>Runs a callback invoked by MTGO. Exceptions are logged and never propagate back into MTGO.</summary>
     public static void Guard(Action action)
     {
         try
@@ -36,7 +36,7 @@ internal static class AgentLog
         }
         catch (Exception)
         {
-            // Nowhere left to report it.
+            // There is nowhere left to report the failure.
         }
     }
 }

@@ -1,12 +1,14 @@
 // Injected into MTGO. Its only job is to start the C# agent inside the CLR that MTGO is already running.
 
+#include <filesystem>
+#include <memory>
+
 #include <windows.h>
 
-#include <filesystem>
-
-// mingw-w64 ships no metahost.h. These are the CLR hosting interfaces cut after the last method used here: the order
-// of the methods is the binary contract, so a placeholder stands for each one that is skipped.
-// Keep them out of the anonymous namespace: GCC would conclude that nothing implements them and delete the calls.
+// mingw-w64 ships no metahost.h, so these are the CLR hosting interfaces, truncated after the last method used here.
+// The method order is the binary contract, so each skipped method keeps a placeholder.
+// Keep them outside the anonymous namespace: otherwise GCC concludes that nothing implements them and deletes the
+// calls.
 struct ICLRMetaHost : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE GetRuntime(LPCWSTR version, REFIID interfaceId, void** runtime) = 0;
 };
@@ -44,10 +46,16 @@ constexpr GUID IidRuntimeHost{0x90f1a06c, 0x7712, 0x4762, {0x86, 0xb5, 0x7a, 0x5
 
 using CreateInstance = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
 
+struct ComReleaser {
+    void operator()(IUnknown* object) const { object->Release(); }
+};
+template <typename T>
+using ComPtr = std::unique_ptr<T, ComReleaser>;
+
 HMODULE bootstrapModule = nullptr;
 
 HRESULT startAgent() {
-    // Looked up, not loaded: if it is missing, the process is not a .NET Framework one.
+    // Look it up, do not load it: if it is missing, this is not a .NET Framework process.
     const HMODULE mscoree = GetModuleHandleW(L"mscoree.dll");
     if (mscoree == nullptr) {
         return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
@@ -65,43 +73,39 @@ HRESULT startAgent() {
     }
     const std::filesystem::path agentPath = std::filesystem::path(modulePath).replace_filename(L"Haste.Agent.dll");
 
-    ICLRMetaHost* metaHost = nullptr;
-    ICLRRuntimeInfo* runtimeInfo = nullptr;
-    ICLRRuntimeHost* runtimeHost = nullptr;
+    void* instance = nullptr;
+    HRESULT result = createInstance(ClsidMetaHost, IidMetaHost, &instance);
+    if (FAILED(result)) {
+        return result;
+    }
+    const ComPtr<ICLRMetaHost> metaHost(static_cast<ICLRMetaHost*>(instance));
+
+    result = metaHost->GetRuntime(L"v4.0.30319", IidRuntimeInfo, &instance);
+    if (FAILED(result)) {
+        return result;
+    }
+    const ComPtr<ICLRRuntimeInfo> runtimeInfo(static_cast<ICLRRuntimeInfo*>(instance));
+
+    result = runtimeInfo->GetInterface(ClsidRuntimeHost, IidRuntimeHost, &instance);
+    if (FAILED(result)) {
+        return result;
+    }
+    const ComPtr<ICLRRuntimeHost> runtimeHost(static_cast<ICLRRuntimeHost*>(instance));
+
     DWORD agentResult = 0;
-
-    HRESULT result = createInstance(ClsidMetaHost, IidMetaHost, reinterpret_cast<void**>(&metaHost));
-    if (SUCCEEDED(result)) {
-        result = metaHost->GetRuntime(L"v4.0.30319", IidRuntimeInfo, reinterpret_cast<void**>(&runtimeInfo));
-    }
-    if (SUCCEEDED(result)) {
-        result = runtimeInfo->GetInterface(ClsidRuntimeHost, IidRuntimeHost, reinterpret_cast<void**>(&runtimeHost));
-    }
-    if (SUCCEEDED(result)) {
-        result = runtimeHost->ExecuteInDefaultAppDomain(
-            agentPath.c_str(), L"Haste.Agent.EntryPoint", L"Start", L"", &agentResult);
-    }
-
-    if (runtimeHost != nullptr) {
-        runtimeHost->Release();
-    }
-    if (runtimeInfo != nullptr) {
-        runtimeInfo->Release();
-    }
-    if (metaHost != nullptr) {
-        metaHost->Release();
-    }
+    result = runtimeHost->ExecuteInDefaultAppDomain(
+        agentPath.c_str(), L"Haste.Agent.EntryPoint", L"Start", L"", &agentResult);
     return SUCCEEDED(result) && agentResult != 0 ? E_FAIL : result;
 }
 
 } // namespace
 
-// Thread routine called by the injector. Returns 0, or the HRESULT of the step that failed.
+// Thread routine that the injector runs in MTGO. Returns 0, or the HRESULT of the step that failed.
 extern "C" __declspec(dllexport) DWORD WINAPI Launch(void*) {
     try {
         return static_cast<DWORD>(startAgent());
     } catch (...) {
-        return static_cast<DWORD>(E_UNEXPECTED); // An exception leaving this thread would take MTGO down.
+        return static_cast<DWORD>(E_UNEXPECTED); // An exception escaping this thread would crash MTGO.
     }
 }
 

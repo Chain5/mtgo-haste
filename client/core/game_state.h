@@ -8,10 +8,11 @@
 
 namespace haste {
 
-// The game as the client knows it: a snapshot, then every update after it.
+// The game as the client knows it: the last snapshot plus every update applied since.
 class GameState {
 public:
-    // False when the update cannot follow what is known: before the first snapshot wait for it, after a gap connect again.
+    // Returns false if the update does not follow the known state. Before the first snapshot, wait for one; after a gap
+    // in the sequence, reconnect.
     [[nodiscard]] bool apply(const Haste::Protocol::Update& update);
 
     bool hasSnapshot() const { return hasSnapshot_; }
@@ -19,7 +20,7 @@ public:
     const Haste::Protocol::GameInfoT& game() const { return game_; }
     const std::unordered_map<std::uint8_t, Haste::Protocol::PlayerT>& playersBySeat() const { return playersBySeat_; }
     const std::unordered_map<std::int32_t, Haste::Protocol::CardT>& cardsById() const { return cardsById_; }
-    // The game's log and the chat, from the first line.
+    // The game log and the chat, from the first line.
     const std::vector<Haste::Protocol::ChatLineT>& chatLines() const { return chatLines_; }
 
 private:

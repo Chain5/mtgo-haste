@@ -4,7 +4,7 @@ config_version=5
 
 config/name="mtgo-haste"
 run/main_scene="res://main.tscn"
-; Draws only when something changes: no fan noise while the opponent thinks.
+; Redraw only when something changes, so the fans stay quiet while the opponent thinks.
 run/low_processor_mode=true
 run/low_processor_mode_sleep_usec=4000
 config/features=PackedStringArray("4.5")
@@ -13,13 +13,13 @@ config/features=PackedStringArray("4.5")
 
 window/size/viewport_width=1600
 window/size/viewport_height=900
-; Full screen. F11 leaves it and comes back.
+; Start in full screen. F11 toggles it.
 window/size/mode=3
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
 [rendering]
 
-; Plenty for a 2D table, and it works on old cards and in virtual machines.
+; Plenty for a 2D table, and it works on old graphics cards and in virtual machines.
 renderer/rendering_method="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.043, 0.043, 0.043, 1)

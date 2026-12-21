@@ -10,7 +10,7 @@ using Haste.Protocol;
 
 namespace Haste.Agent;
 
-/// <summary>Serves one client at a time on the pipe, and waits for the next one when it leaves.</summary>
+/// <summary>Serves one client at a time on the named pipe and waits for the next one when it disconnects.</summary>
 internal static class PipeServer
 {
     private const string PipeName = "__haste";
@@ -33,7 +33,7 @@ internal static class PipeServer
             }
             catch (Exception exception)
             {
-                // An unhandled exception on this thread would close MTGO.
+                // An unhandled exception on this thread would crash MTGO.
                 AgentLog.Write(exception.ToString());
                 Thread.Sleep(RetryDelay);
             }
@@ -41,8 +41,8 @@ internal static class PipeServer
     }
 
     /// <summary>
-    /// Never waits, so MTGO never does. With no client the frame is dropped; with a client that is stuck too, and it will
-    /// notice the missing number.
+    /// Never blocks, so MTGO's UI thread never does. The frame is dropped when no client is connected or its queue is full;
+    /// the client detects the gap from the sequence number.
     /// </summary>
     public static void Send(byte[] frame)
     {
@@ -52,7 +52,7 @@ internal static class PipeServer
         }
         catch (InvalidOperationException)
         {
-            // The client left in this very moment.
+            // The client disconnected just now.
         }
     }
 
@@ -82,14 +82,14 @@ internal static class PipeServer
             }
             catch (IOException)
             {
-                // The pipe broke: the same as leaving.
+                // A broken pipe means the client has disconnected.
             }
             catch (Exception exception)
             {
                 AgentLog.Write(exception.ToString());
             }
             outgoingFrames.CompleteAdding();
-            pipe.Dispose(); // A client we cannot understand any more must notice, and connect again.
+            pipe.Dispose(); // Close the pipe so the client notices the broken stream and reconnects.
         });
 
         try
@@ -101,7 +101,7 @@ internal static class PipeServer
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
-            // The client left while a frame was on its way.
+            // The client disconnected while a frame was being written.
         }
         finally
         {

@@ -1,14 +1,15 @@
 #pragma once
 
 #include <functional>
+
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/global_constants.hpp>
 #include <godot_cpp/classes/h_box_container.hpp>
 
 namespace haste {
 
-// MTGO's row of keys over the hand, each with what it does. A click on a key does it, as the key would; the arrow folds
-// the row away.
+// MTGO's row of shortcut keys above the hand, each labeled with its action. Clicking a key does the same as pressing
+// it; the arrow button collapses the row.
 class ShortcutBar : public godot::HBoxContainer {
     GDCLASS(ShortcutBar, godot::HBoxContainer)
 
@@ -26,7 +27,7 @@ protected:
 
 private:
     void onArrowPressed();
-    void onKeyPressed(int keycode); // a godot::Key, as a signal can carry it
+    void onKeyPressed(int keycode); // a godot::Key, passed as int so a signal can carry it
 
     godot::HBoxContainer* keys_ = nullptr; // owned by the scene tree
     godot::Button* arrow_ = nullptr;

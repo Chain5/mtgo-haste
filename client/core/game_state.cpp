@@ -13,7 +13,7 @@ bool GameState::apply(const protocol::Update& update) {
     }
     sequence_ = update.sequence();
 
-    // Each one starts empty: UnPackTo leaves a field the message does not carry as it was.
+    // Reset each object before unpacking: UnPackTo leaves fields that are absent from the message unchanged.
     if (update.game() != nullptr) {
         game_ = protocol::GameInfoT();
         update.game()->UnPackTo(&game_);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+
 #include <godot_cpp/classes/item_list.hpp>
 #include <godot_cpp/classes/line_edit.hpp>
 #include <godot_cpp/classes/panel_container.hpp>
@@ -12,19 +13,20 @@
 
 namespace haste {
 
-// What has too many answers for the buttons of the prompt: a list to search in, a card to look at, or a number to write.
+// For questions with too many answers for the prompt buttons: a searchable list, a grid of card pictures, or a
+// number field.
 class ChoicePanel : public godot::PanelContainer {
     GDCLASS(ChoicePanel, godot::PanelContainer)
 
 public:
-    // The index in the list, or the number.
+    // Called with the chosen list index, or with the number entered.
     std::function<void(int)> onChoose;
     std::function<void()> onCancel;
 
-    // Null hides it. For the same question as before, what the player wrote stays.
+    // Null hides the panel. If the question is the same as before, the text the player typed is kept.
     void showAction(const Haste::Protocol::ActionT* action, const GameState& gameState, CardImages& cardImages);
     void onNewPicture(CardImages& cardImages);
-    // Until this is false, the keys are letters and not commands.
+    // While this is true, keys type letters instead of triggering commands.
     bool isWriting() const;
 
     void _ready() override;

@@ -77,7 +77,7 @@ protocol::CommandT Sideboard::submit() {
         command.main_deck_ids.insert(command.main_deck_ids.end(), static_cast<std::size_t>(card.main_count), card.catalog_id);
     }
     refusal_.clear();
-    isSubmitted_ = true; // until MTGO says no
+    isSubmitted_ = true; // until MTGO refuses it
     return command;
 }
 

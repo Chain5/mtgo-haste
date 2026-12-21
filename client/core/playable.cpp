@@ -14,7 +14,7 @@ namespace protocol = Haste::Protocol;
 
 namespace {
 
-// The colors a mana can be, or the ones a symbol accepts: a bit for each.
+// A bit set of colors: those one mana can be, or those a cost symbol accepts.
 using Colors = unsigned;
 
 constexpr std::string_view ColorLetters = "WUBRGC"; // in the order of protocol::Color
@@ -27,18 +27,18 @@ Colors colorOf(char letter) {
     return index == std::string_view::npos ? 0 : 1U << index;
 }
 
-// One entry for each mana to pay. Nothing when there is a symbol that is not known.
+// One entry per mana to pay. Empty optional if the cost has an unknown symbol.
 std::optional<std::vector<Colors>> parseCost(std::string_view cost) {
     std::vector<Colors> symbols;
     for (std::size_t index = 0; index < cost.size(); ++index) {
         const char letter = cost[index];
-        if (letter == '#') { // "#rg-" is red or green, "#2r-" two or red, "#gp-" green or two life
+        if (letter == '#') { // hybrid: "#rg-" is red or green, "#2r-" two generic or red, "#gp-" green or 2 life
             const std::string_view hybrid = cost.substr(index, 4);
             index += 3;
             if (hybrid.find('p') == std::string_view::npos) {
                 Colors colors = 0;
                 for (const char part : hybrid) {
-                    colors |= part == '2' ? AnyMana : colorOf(part); // ponytail: two or red counts as one
+                    colors |= part == '2' ? AnyMana : colorOf(part); // ponytail: "two or red" counts as one mana
                 }
                 symbols.push_back(colors);
             }
@@ -49,7 +49,7 @@ std::optional<std::vector<Colors>> parseCost(std::string_view cost) {
             }
             --index;
             symbols.insert(symbols.end(), std::min<std::size_t>(amount, 99), AnyMana);
-        } else if (letter >= 'a' && letter <= 'g') { // ten and more
+        } else if (letter >= 'a' && letter <= 'g') { // 10 and more
             symbols.insert(symbols.end(), static_cast<std::size_t>(letter - 'a' + 10), AnyMana);
         } else if (letter == 'p') { // snow
             symbols.push_back(AnyMana);
@@ -62,14 +62,15 @@ std::optional<std::vector<Colors>> parseCost(std::string_view cost) {
     return symbols;
 }
 
-// What one card, or the pool, can give. A cost makes it a filter: it changes the color of the mana and adds none.
+// The mana that one card, or the mana pool, can produce. A mana cost on the ability makes the card a filter: it changes
+// the color of mana but adds none.
 struct ManaSource {
     std::int32_t cardId = 0;
     std::vector<Colors> mana;
     bool isFilter = false;
 };
 
-// How much a mana ability gives, from its text: "{T}: Add {CC}.", "{T}: Add one mana of any color."
+// The mana that a mana ability produces, parsed from its text: "{T}: Add {CC}.", "{T}: Add one mana of any color."
 std::vector<Colors> manaAdded(std::string_view text) {
     const std::size_t add = text.find("Add ");
     if (add == std::string_view::npos) {
@@ -112,7 +113,8 @@ std::vector<ManaSource> manaSources(const GameState& gameState) {
         }
     }
     for (const auto& [cardId, card] : gameState.cardsById()) {
-        // A card is used once, whichever of its abilities the player takes: as much as the best one, in any of their colors.
+        // A card can be used only once, whichever ability the player picks: count the amount of its best ability, in
+        // any color of any of its abilities.
         std::size_t amount = 0;
         Colors colors = 0;
         bool isFilter = false;
@@ -136,7 +138,8 @@ std::vector<ManaSource> manaSources(const GameState& gameState) {
     return sources;
 }
 
-// Every mana pays at most one symbol: a matching, found by moving the mana already given when another symbol needs it.
+// Each mana pays at most one symbol: a bipartite matching, found by reassigning mana already used when another symbol
+// needs it (augmenting paths).
 bool canPay(const std::vector<Colors>& symbols, const std::vector<Colors>& mana) {
     if (mana.size() < symbols.size()) {
         return false;
@@ -169,7 +172,7 @@ bool canAfford(const std::vector<ManaSource>& sources, const protocol::ActionT& 
     if (!symbols || symbols->empty()) {
         return true;
     }
-    // A card that taps or leaves for its own ability cannot pay for it too.
+    // A card that taps or is sacrificed for its own ability cannot also pay for it.
     const bool isUsedUp = action.name.find("{T}") != std::string::npos || action.name.find("acrifice this") != std::string::npos;
 
     std::vector<Colors> mana;
@@ -183,7 +186,7 @@ bool canAfford(const std::vector<ManaSource>& sources, const protocol::ActionT& 
     if (canPay(*symbols, mana)) {
         return true;
     }
-    // ponytail: the filters one after the other, not every set of them, and each used once.
+    // ponytail: adds the filters one at a time instead of trying every subset, and uses each only once.
     for (const Colors colors : filtered) {
         mana.push_back(colors);
         symbols->push_back(AnyMana);
@@ -206,7 +209,7 @@ std::unordered_set<std::int32_t> playableCardIds(const GameState& gameState) {
     std::unordered_set<std::int32_t> cardIds;
     for (const auto& [cardId, card] : gameState.cardsById()) {
         if (card.zone == protocol::Zone::Stack) {
-            continue; // there the actions are only automatic answers
+            continue; // the actions of a card on the stack are only automatic answers
         }
         const bool isPlayable = std::ranges::any_of(card.actions, [&, id = cardId](const auto& action) {
             return !action->is_mana && !isSetting(*action) && canAfford(sources, *action, id);

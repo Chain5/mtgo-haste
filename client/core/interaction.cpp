@@ -13,7 +13,7 @@ namespace protocol = Haste::Protocol;
 
 namespace {
 
-// An option of the prompt, or one of its choices: each is a button of its own.
+// A prompt option, or one of its choices: each gets its own button.
 struct PromptButton {
     const protocol::ActionT* option = nullptr;
     int choice = 0;
@@ -34,7 +34,8 @@ bool mustAnswerInMtgo(const GameState& gameState) {
 std::vector<PromptButton> promptButtons(const GameState& gameState) {
     std::vector<PromptButton> promptButtons;
     if (!gameState.game().prompt || mustAnswerInMtgo(gameState)) {
-        return promptButtons; // Not even OK: in MTGO it would confirm an order or a division the player has not seen.
+        // Not even OK: in MTGO it would confirm an order or a damage division the player has not seen.
+        return promptButtons;
     }
     for (const auto& option : gameState.game().prompt->options) {
         if (isListed(*option)) {
@@ -149,7 +150,7 @@ void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
         return;
     }
     if (step_ != Step::Idle && buttonIndex == buttonCount - 1) {
-        cancel(); // always the last one
+        cancel(); // Cancel is always the last button
         return;
     }
 
@@ -159,7 +160,7 @@ void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
             const PromptButton pressed = promptButtons(gameState)[buttonIndex];
             protocol::ActionT option = *pressed.option;
             if (!isListed(option)) {
-                option.choices.clear(); // the button was the choice
+                option.choices.clear(); // the button itself was the choice
             }
             command_.choice = pressed.choice;
             if (!option.damage.empty()) {
@@ -195,7 +196,7 @@ void Interaction::press(const GameState& gameState, std::size_t buttonIndex) {
         if (ownTargetName_.empty()) {
             finishTargetSet();
         } else {
-            ownTargetName_.clear(); // Yes
+            ownTargetName_.clear(); // the Yes button
             finishIfFull();
         }
         break;
@@ -232,7 +233,7 @@ void Interaction::cancel() {
 void Interaction::onTableChanged(const GameState& gameState) {
     cancel();
     answerSeconds_ = 0;
-    // The same question as before: the player keeps what they had moved.
+    // If MTGO asks the same question again, keep the changes the player made.
     std::vector<protocol::DamageShareT> offered = damageToDivide(gameState);
     if (offered != offeredDamage_) {
         damage_ = offered;
@@ -243,7 +244,7 @@ void Interaction::onTableChanged(const GameState& gameState) {
         offeredOrder_ = std::move(offeredOrder);
         pickedCount_ = 0;
     }
-    // A list opens by itself. Cancel closes it, to look at the table or to use another option.
+    // A listed choice opens automatically. Cancel closes it, so the player can look at the table or use another option.
     const std::vector<PromptButton> options = promptButtons(gameState);
     if (const auto listed = std::ranges::find_if(options, [](const PromptButton& option) { return isListed(*option.option); });
         listed != options.end()) {
@@ -328,7 +329,7 @@ std::vector<Interaction::Button> Interaction::buttons(const GameState& gameState
     switch (step_) {
     case Step::Idle:
         if (unassignedDamage() > 0) {
-            return buttons; // MTGO wants it all assigned.
+            return buttons; // MTGO requires all the damage to be assigned.
         }
         for (const PromptButton& promptButton : promptButtons(gameState)) {
             buttons.push_back(promptButton.button);
@@ -413,7 +414,7 @@ void Interaction::start(std::int32_t cardId, const protocol::ActionT& action) {
     proceedTo(Step::Confirm);
 }
 
-// Stops at the first step, from this one on, that has something to ask.
+// Stops at the first step, starting from this one, that has something to ask.
 void Interaction::proceedTo(Step step) {
     if (step <= Step::Confirm && !action_.confirm_text.empty()) {
         step_ = Step::Confirm;
@@ -430,7 +431,7 @@ void Interaction::proceedTo(Step step) {
     if (neededSets_.empty()) {
         std::ranges::sort(command_.modes);
         std::vector<int> modes(command_.modes.begin(), command_.modes.end());
-        modes.insert(modes.begin(), -1); // the sets that are needed whatever the modes
+        modes.insert(modes.begin(), -1); // the sets needed regardless of the modes
         for (const int mode : modes) {
             for (std::size_t index = 0; index < action_.target_sets.size(); ++index) {
                 if (action_.target_sets[index]->mode == mode) {
@@ -449,12 +450,13 @@ void Interaction::proceedTo(Step step) {
     readyCommand_ = command_;
     sentCardId_ = command_.card_id;
     cancel();
-    answerSeconds_ = AnswerTimeoutSeconds; // Until then a double click must not answer the next prompt too.
+    // Wait for the answer, so that the second click of a double click does not also answer the next prompt.
+    answerSeconds_ = AnswerTimeoutSeconds;
 }
 
 void Interaction::pressMode(std::size_t modeIndex) {
     if (modeIndex >= action_.modes.size()) {
-        proceedTo(Step::Targets); // Done
+        proceedTo(Step::Targets); // the Done button
         return;
     }
     const protocol::ModeT& mode = *action_.modes[modeIndex];
@@ -464,7 +466,7 @@ void Interaction::pressMode(std::size_t modeIndex) {
         std::erase(command_.modes, mode.index);
     }
     if (action_.mode_minimum == 1 && action_.mode_maximum == 1 && canFinishModes()) {
-        proceedTo(Step::Targets); // "Choose one": the click says it all.
+        proceedTo(Step::Targets); // "Choose one": the click is the whole answer.
     }
 }
 
@@ -476,7 +478,8 @@ bool Interaction::canAddMode(const protocol::ModeT& mode) const {
     return std::ranges::count(command_.modes, mode.index) < mode.maximum && weight <= action_.mode_maximum;
 }
 
-// The cards already clicked stay first, this one goes after them. Clicking one of those, or after the last: from the start.
+// The cards already clicked stay first, and this one goes right after them. Clicking a card that was already picked
+// (which includes any click once all are picked) starts over.
 void Interaction::pickInOrder(std::int32_t cardId) {
     const auto place = std::ranges::find(order_, cardId);
     if (static_cast<std::size_t>(place - order_.begin()) < pickedCount_) {
@@ -486,7 +489,7 @@ void Interaction::pickInOrder(std::int32_t cardId) {
     ++pickedCount_;
 }
 
-// Without a game state for a player, who needs no confirmation.
+// gameState is null when the target is a player, who needs no confirmation.
 void Interaction::clickTarget(const GameState* gameState, std::int32_t targetId) {
     if (!isLegalTarget(targetId)) {
         return;
@@ -507,10 +510,11 @@ void Interaction::clickTarget(const GameState* gameState, std::int32_t targetId)
         if (hasRoom && static_cast<int>(chosenTargetIds_.size()) < targetSet().total_to_assign) {
             add();
         }
-        return; // Always closed with Done: the player wants to look at the division.
+        return; // Always finished with Done, so the player can review the division.
     }
     if (isChosen) {
-        // When each target has its own effect, only the last one: the others would change theirs.
+        // When each target has its own effect, only the last one can be removed: removing another would shift the
+        // effects of the targets after it.
         if (targetSet().comments.empty() || chosenTargetIds_.back() == targetId) {
             std::erase(chosenTargetIds_, targetId);
         }

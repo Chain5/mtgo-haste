@@ -1,9 +1,10 @@
 #include "pipe/pipe_client.h"
 
-#include <windows.h>
-
 #include <array>
+#include <system_error>
 #include <utility>
+
+#include <windows.h>
 
 namespace haste {
 
@@ -13,16 +14,36 @@ constexpr wchar_t PipeName[] = L"\\\\.\\pipe\\__haste";
 constexpr DWORD RetryDelayMs = 250;
 constexpr DWORD WriteTimeoutMs = 2000;
 
+// Throws instead of starting the thread: without this event, the thread could neither wait between connection attempts
+// nor be stopped.
+HANDLE createWakeEvent() {
+    const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (event == nullptr) {
+        throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "CreateEventW");
+    }
+    return event;
+}
+
+// Overlapped, because a synchronous write would block behind the pending read. SECURITY_IDENTIFICATION lets MTGO's
+// process identify us but not impersonate us. Returns null on failure, not INVALID_HANDLE_VALUE.
+HANDLE openPipe() {
+    const HANDLE pipe = CreateFileW(PipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                    FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+    return pipe == INVALID_HANDLE_VALUE ? nullptr : pipe;
+}
+
 } // namespace
 
-PipeClient::PipeClient(Inbox& inbox)
-    : inbox_(inbox), wake_(CreateEventW(nullptr, FALSE, FALSE, nullptr)), thread_([this] { run(); }) {}
+void PipeClient::HandleCloser::operator()(void* handle) const {
+    CloseHandle(handle);
+}
+
+PipeClient::PipeClient(Inbox& inbox) : inbox_(inbox), wake_(createWakeEvent()), thread_([this] { run(); }) {}
 
 PipeClient::~PipeClient() {
     isStopping_ = true;
-    SetEvent(wake_);
+    SetEvent(wake_.get());
     thread_.join();
-    CloseHandle(wake_);
 }
 
 void PipeClient::send(std::vector<std::uint8_t> frame) {
@@ -30,38 +51,38 @@ void PipeClient::send(std::vector<std::uint8_t> frame) {
         const std::lock_guard lock(outgoingMutex_);
         outgoing_.push_back(std::move(frame));
     }
-    SetEvent(wake_);
+    SetEvent(wake_.get());
 }
 
 void PipeClient::reconnect() {
     mustReconnect_ = true;
-    SetEvent(wake_);
+    SetEvent(wake_.get());
 }
 
 void PipeClient::run() {
     while (!isStopping_) {
-        // Overlapped: otherwise a write would wait for the read that is always pending. And MTGO's process may know who we
-        // are, but not act as us.
-        const HANDLE pipe = CreateFileW(PipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                                        FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
-        if (pipe == INVALID_HANDLE_VALUE) {
-            WaitForSingleObject(wake_, RetryDelayMs); // MTGO is not open, or the agent is not in it yet.
+        // Manual-reset: ReadFile and WriteFile reset them when each operation starts.
+        const UniqueHandle readDone(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        const UniqueHandle writeDone(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        const UniqueHandle pipe(openPipe());
+        if (!readDone || !writeDone || !pipe) {
+            // Usually MTGO is not running or the agent is not loaded yet. A failed event creation is retried the same
+            // way, as a failed connection attempt.
+            WaitForSingleObject(wake_.get(), RetryDelayMs);
             continue;
         }
         mustReconnect_ = false;
         {
+            // Drop commands queued for the previous connection: they refer to a table that no longer exists.
             const std::lock_guard lock(outgoingMutex_);
-            outgoing_.clear(); // They were about what the old connection showed.
+            outgoing_.clear();
         }
         inbox_.startConnection();
-        serve(pipe);
-        CloseHandle(pipe);
+        serve(pipe.get(), readDone.get(), writeDone.get());
     }
 }
 
-void PipeClient::serve(void* pipe) {
-    const HANDLE readDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    const HANDLE writeDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+void PipeClient::serve(void* pipe, void* readDone, void* writeDone) {
     std::array<std::uint8_t, 64 * 1024> buffer;
 
     bool isConnected = true;
@@ -72,22 +93,20 @@ void PipeClient::serve(void* pipe) {
             break;
         }
 
-        const std::array<HANDLE, 2> events = {readDone, wake_};
+        const std::array<HANDLE, 2> events = {readDone, wake_.get()};
         while (isConnected && WaitForMultipleObjects(2, events.data(), FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
             isConnected = !isStopping_ && !mustReconnect_ && writeOutgoing(pipe, writeDone);
         }
         if (!isConnected) {
             CancelIoEx(pipe, &read);
         }
-        // Also after a cancel: until it is really over, Windows may still write in the buffer.
+        // Wait even after a cancel: until the I/O completes, Windows may still write to the buffer.
         DWORD readSize = 0;
         if (!GetOverlappedResult(pipe, &read, &readSize, TRUE) || readSize == 0) {
             break;
         }
         inbox_.append({buffer.data(), readSize});
     }
-    CloseHandle(readDone);
-    CloseHandle(writeDone);
 }
 
 bool PipeClient::writeOutgoing(void* pipe, void* writeDone) {

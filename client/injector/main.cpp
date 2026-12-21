@@ -1,10 +1,11 @@
-#include <windows.h>
-
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <cwchar>
 #include <exception>
+#include <filesystem>
 #include <vector>
+
+#include <windows.h>
 
 #include "injector.h"
 
@@ -12,7 +13,7 @@ namespace {
 
 constexpr const char* Usage = "Usage: haste-inject [MTGO process id]\n";
 
-// The only MTGO that is running. 0 when there is none, or more then one: then it says why.
+// The process ID of the only running MTGO. Returns 0 if there is none or more than one, after printing why.
 std::uint32_t findMtgo() {
     const std::vector<std::uint32_t> processIds = haste::findProcesses(L"MTGO.exe");
     if (processIds.empty()) {
@@ -48,7 +49,11 @@ int wmain(int argumentCount, wchar_t** arguments) {
             return 2;
         }
         wchar_t executablePath[MAX_PATH];
-        GetModuleFileNameW(nullptr, executablePath, MAX_PATH);
+        const DWORD pathLength = GetModuleFileNameW(nullptr, executablePath, MAX_PATH);
+        if (pathLength == 0 || pathLength == MAX_PATH) {
+            std::fputs("Cannot find the path of haste-inject.exe\n", stderr);
+            return 1;
+        }
         haste::injectAgent(processId, std::filesystem::path(executablePath).replace_filename(L"Haste.Bootstrap.dll"));
         std::puts("Agent started");
         return 0;

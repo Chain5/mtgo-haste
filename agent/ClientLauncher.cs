@@ -5,9 +5,9 @@ using System.Linq;
 namespace Haste.Agent;
 
 /// <summary>
-/// Starts the client when a game of the player begins and none is connected. The Godot executable
-/// is in the first line of %LOCALAPPDATA%\Haste\godot.txt: without that file
-/// the client starts the client, as before.
+/// Starts the client when one of the player's games begins and no client is connected. The first line of
+/// %LOCALAPPDATA%\Haste\godot.txt holds the path of the Godot executable. Without that file nothing is started
+/// and the player launches the client manually.
 /// </summary>
 internal static class ClientLauncher
 {
@@ -16,7 +16,7 @@ internal static class ClientLauncher
 
     public static void StartIfMissing()
     {
-        // Started a moment ago, it may not be connected yet.
+        // A client started a moment ago may not have connected yet.
         if (PipeServer.HasClient || _client is { HasExited: false } || !File.Exists(GodotPathFile))
             return;
 

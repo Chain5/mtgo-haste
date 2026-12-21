@@ -2,6 +2,7 @@
 
 #include <array>
 #include <string_view>
+
 #include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/style_box_flat.hpp>
 #include <godot_cpp/classes/v_box_container.hpp>
@@ -16,10 +17,10 @@ namespace {
 struct Shortcut {
     const char* text;
     const char* key;
-    godot::Key keycode; // KEY_NONE for those that are held, or clicked: they only tell
+    godot::Key keycode; // KEY_NONE for keys that are held or clicked: those are shown for reference only
 };
 
-// As MTGO's, which has no 7.
+// Same keys as MTGO's bar, which has no 7.
 constexpr std::array<Shortcut, 12> Shortcuts{{
     {"Full Text\n& Actions", "Right\nClick", godot::KEY_NONE},
     {"Show Large\nCard", "Q", godot::KEY_NONE},
@@ -105,7 +106,7 @@ void ShortcutBar::setExpanded(bool isExpanded) {
     if (keys_ != nullptr) {
         keys_->set_visible(isExpanded);
         arrow_->set_text(godot::String::utf8(isExpanded ? "\u25BC" : "\u25B2"));
-        arrow_->set_button_icon(isExpanded ? godot::Ref<godot::Texture2D>() : keyboard_); // folded, MTGO shows a keyboard under the arrow
+        arrow_->set_button_icon(isExpanded ? godot::Ref<godot::Texture2D>() : keyboard_); // when collapsed, MTGO shows a keyboard under the arrow
         arrow_->set_tooltip_text(isExpanded ? "Hide the keys" : "Show the keys");
         reset_size();
     }

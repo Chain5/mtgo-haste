@@ -22,7 +22,7 @@ ChoiceList::ChoiceList(const std::vector<std::string>& choices, const GameState&
 
 std::vector<std::size_t> ChoiceList::find(std::string_view text, std::size_t limit) const {
     const std::string searchText = toSearchText(text);
-    std::array<std::vector<std::size_t>, 3> found; // from the best
+    std::array<std::vector<std::size_t>, 3> found; // best matches first
     for (std::size_t index = 0; index < searchTexts_.size(); ++index) {
         if (const std::size_t place = searchTexts_[index].find(searchText); place != std::string::npos) {
             found[place > 0 ? 2 : isInGame_[index] ? 0 : 1].push_back(index);

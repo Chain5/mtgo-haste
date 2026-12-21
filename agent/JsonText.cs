@@ -7,8 +7,8 @@ using System.Text;
 namespace Haste.Agent;
 
 /// <summary>
-/// Writes the lines of the recordings. Not with a library: MTGO may not have the version the agent was built with, and it has
-/// already happened that for this the player saw no game at all.
+/// Writes the JSON lines of the recordings. No JSON library on purpose: MTGO may ship a different version than the one the
+/// agent was built against, and such a mismatch once left the player with no game displayed at all.
 /// </summary>
 internal static class JsonText
 {

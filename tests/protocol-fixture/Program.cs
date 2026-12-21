@@ -2,7 +2,7 @@ using System.IO;
 using Haste.Agent;
 using Haste.Protocol;
 
-// Writes the frames that tests/core/core_tests.cpp expects in readsFramesWrittenByCSharp.
+// Writes the frames that readsFramesWrittenByCSharp in tests/core/core_tests.cpp expects.
 using FileStream output = File.Create(args[0]);
 
 output.Write(ProtocolWriter.ToFrame(new HelloT { ProtocolVersion = (ushort)ProtocolVersion.Current, MtgoVersion = "3.4.1" }));

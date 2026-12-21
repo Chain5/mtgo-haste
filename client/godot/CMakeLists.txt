@@ -13,7 +13,7 @@ FetchContent_Declare(godot-cpp
   EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(godot-cpp)
 
-add_library(haste_godot SHARED src/register_types.cpp src/haste_table.cpp src/card_view.cpp src/card_images.cpp src/chat_panel.cpp src/choice_panel.cpp src/icons.cpp src/sideboard_panel.cpp src/results_panel.cpp src/shortcut_bar.cpp)
+add_library(haste_godot SHARED src/register_types.cpp src/haste_table.cpp src/draw_utils.cpp src/player_panel.cpp src/stack_window.cpp src/step_bar.cpp src/table_settings.cpp src/card_view.cpp src/card_images.cpp src/chat_panel.cpp src/choice_panel.cpp src/icons.cpp src/sideboard_panel.cpp src/results_panel.cpp src/shortcut_bar.cpp)
 target_link_libraries(haste_godot PRIVATE haste_core haste_warnings godot::cpp)
 if(WIN32)
   target_link_libraries(haste_godot PRIVATE haste_pipe)

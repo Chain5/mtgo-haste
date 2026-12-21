@@ -10,10 +10,10 @@ using WotC.MTGO.Common;
 
 namespace Haste.Agent;
 
-/// <summary>The player's deck between two games of a match: what is in it, and the change the player wants.</summary>
+/// <summary>The player's deck between games of a match: reads its contents and applies the player's changes.</summary>
 internal static class SideboardDeck
 {
-    /// <summary>With no cards when it is not the time for it, or when MTGO does not have the deck yet.</summary>
+    /// <summary>Has no cards when sideboarding is not open or MTGO does not have the deck yet.</summary>
     public static SideboardingT Read(IMatch match)
     {
         SideboardingT sideboarding = new() { Cards = [] };
@@ -37,20 +37,20 @@ internal static class SideboardDeck
             })
             .ToList();
         sideboarding.MinimumMain = deck.Format?.MinimumDeckSize ?? 0;
-        // In a limited format all the cards that are not played are in the sideboard.
+        // In limited formats every card not in the main deck is in the sideboard, so there is no limit.
         sideboarding.MaximumSideboard = deck.Format?.Type == PlayFormatType.Constructed ? deck.Format.MaximumSideboardSize : int.MaxValue;
         sideboarding.SecondsLeft = MtgoPlay.SecondsUntil(match.SideboardingEnds);
         sideboarding.IsSubmitted = match.Status.HasFlag(MatchStatuses.DeckSubmitted) || match.Status.HasFlag(MatchStatuses.DeckAccepted);
         return sideboarding;
     }
 
-    /// <summary>Null when MTGO took the deck, or why it was not sent.</summary>
+    /// <summary>Returns null when MTGO accepted the deck, otherwise the reason it was not submitted.</summary>
     public static string? Submit(IMatch match, List<int> mainDeckIds)
     {
         if (!IsOpen(match) || match.DeckForSideboarding is null)
             return "It is not the time to change the deck";
 
-        // On a copy, as MTGO's own window does: the original stays what the server knows.
+        // Work on a copy, as MTGO's own window does, so the original keeps matching the server's state.
         IDeck deck = match.DeckForSideboarding.Clone();
         var wantedCounts = mainDeckIds.GroupBy(catalogId => catalogId).ToDictionary(same => same.Key, same => same.Count());
         Dictionary<int, int> mainCounts = CountsIn(deck, DeckRegion.MainDeck);
@@ -63,7 +63,7 @@ internal static class SideboardDeck
                 Move(deck, catalogId, -change, DeckRegion.MainDeck, DeckRegion.Sideboard);
         }
 
-        // No card may appear or get lost on the way.
+        // Make sure no card was added or lost along the way.
         Dictionary<int, int> countsBefore = CountsIn(match.DeckForSideboarding, DeckRegion.MainDeck, DeckRegion.Sideboard);
         if (!AreSame(CountsIn(deck, DeckRegion.MainDeck), wantedCounts)
             || !AreSame(CountsIn(deck, DeckRegion.MainDeck, DeckRegion.Sideboard), countsBefore))
@@ -82,7 +82,7 @@ internal static class SideboardDeck
     public static bool IsOpen(IMatch match) =>
         match.Status.HasFlag(MatchStatuses.Joined) && match.Status.HasFlag(MatchStatuses.Sideboarding);
 
-    // The same card can be there more than once, with different marks.
+    // The same card can appear in several entries with different attributes.
     private static void Move(IDeck deck, int catalogId, int count, DeckRegion source, DeckRegion destination)
     {
         foreach (ICardQuantityPair pair in deck.GetRegionCards(source).Where(pair => pair.CatalogId == catalogId).ToList())

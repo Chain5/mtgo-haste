@@ -8,12 +8,12 @@
 
 namespace haste {
 
-// Hands the bytes of the pipe thread to the drawing thread, which never waits for the pipe: the lock is held only to
-// append or to swap.
+// Passes bytes from the pipe thread to the rendering thread. The rendering thread never waits for the pipe: the lock is
+// held only to append or to swap.
 class Inbox {
 public:
     struct Content {
-        bool isNewConnection = false; // the bytes start a new stream: what came before is void
+        bool isNewConnection = false; // the bytes start a new stream: discard everything received before
         std::vector<std::uint8_t> bytes;
     };
 

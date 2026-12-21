@@ -1,7 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
+
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/item_list.hpp>
 #include <godot_cpp/classes/label.hpp>
@@ -12,18 +14,19 @@
 
 namespace haste {
 
-// Between two games: the main deck on the left and the sideboard on the right. A click moves a copy to the other side.
+// Shown between games: the main deck on the left, the sideboard on the right. Clicking a card moves one copy to the
+// other side.
 class SideboardPanel : public godot::PanelContainer {
     GDCLASS(SideboardPanel, godot::PanelContainer)
 
 public:
     std::function<void()> onSubmit;
 
-    // Hides it when there is nothing to change.
+    // Hides the panel when sideboarding is not open.
     void show(Sideboard& sideboard, CardImages& cardImages, const godot::String& title);
-    // The only part that changes by itself.
+    // Updates the countdown, the only part that changes on its own.
     void showTime();
-    // The card under the mouse, or 0.
+    // Catalog id of the card under the mouse, or 0.
     std::int32_t hoveredCatalogId() const;
 
     void _ready() override;
@@ -45,8 +48,8 @@ private:
     godot::Label* titleLabel_ = nullptr; // these are owned by the scene tree
     godot::Label* timeLabel_ = nullptr;
     godot::Label* noteLabel_ = nullptr;
-    std::array<godot::Label*, 2> countLabels_{}; // by Side
-    std::array<godot::ItemList*, 2> lists_{}; // by Side
+    std::array<godot::Label*, 2> countLabels_{}; // indexed by Side
+    std::array<godot::ItemList*, 2> lists_{}; // indexed by Side
     godot::Button* undoButton_ = nullptr;
     godot::Button* submitButton_ = nullptr;
 };

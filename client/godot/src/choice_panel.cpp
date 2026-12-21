@@ -1,6 +1,7 @@
 #include "choice_panel.h"
 
 #include <algorithm>
+
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/h_box_container.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
@@ -13,7 +14,7 @@ namespace haste {
 
 namespace {
 
-constexpr std::size_t MaxShown = 200; // more are slow to lay out, and nobody reads them: the player writes one more letter
+constexpr std::size_t MaxShown = 200; // more are slow to lay out, and nobody reads them: the player types another letter
 constexpr int FontSize = 16;
 const godot::Vector2i PictureSize(220, 302);
 
@@ -81,7 +82,7 @@ void ChoicePanel::showAction(const Haste::Protocol::ActionT* action, const GameS
     list_->set_visible(!isNumber);
     numberRow_->set_visible(isNumber);
     list_->set_custom_minimum_size({0, get_viewport_rect().size.y * 0.5F});
-    set_size({get_size().x, 0}); // as tall as it needs
+    set_size({get_size().x, 0}); // shrink to the height of its content
     if (isNumber) {
         number_->set_min(action_.number->minimum);
         number_->set_max(action_.number->maximum);
@@ -128,7 +129,7 @@ void ChoicePanel::fillList(CardImages* cardImages) {
 }
 
 void ChoicePanel::onTextChanged(const godot::String& /*text*/) {
-    fillList(nullptr); // only names are searched
+    fillList(nullptr); // only name lists are searchable, and they have no pictures
 }
 
 void ChoicePanel::onItemClicked(int item, const godot::Vector2& /*position*/, int mouseButton) {

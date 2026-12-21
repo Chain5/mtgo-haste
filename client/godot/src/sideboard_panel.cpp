@@ -32,7 +32,7 @@ godot::Label* addLabel(godot::Node& parent, int fontSize, const godot::Color& co
 godot::Button* addButton(godot::Node& parent, const godot::String& text) {
     godot::Button* button = memnew(godot::Button);
     button->set_text(text);
-    button->set_focus_mode(godot::Control::FOCUS_NONE); // Space is OK all the time: it must not submit
+    button->set_focus_mode(godot::Control::FOCUS_NONE); // Space always means OK, so it must not press a focused button
     button->set_custom_minimum_size({180, 48});
     button->add_theme_font_size_override("font_size", FontSize);
     parent.add_child(button);
@@ -183,7 +183,7 @@ void SideboardPanel::onItemClicked(int item, const godot::Vector2& /*position*/,
     } else {
         sideboard_->toMain(card, count);
     }
-    callable_mp(this, &SideboardPanel::refresh).call_deferred(); // the list is still handling the click
+    callable_mp(this, &SideboardPanel::refresh).call_deferred(); // deferred: the list is still handling the click
 }
 
 void SideboardPanel::onUndo() {

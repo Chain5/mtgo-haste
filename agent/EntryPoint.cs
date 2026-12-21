@@ -7,14 +7,14 @@ using System.Threading;
 namespace Haste.Agent;
 
 /// <summary>
-/// Called by the native bootstrap inside MTGO. Never reference a WotC type here: the resolver must be in place
-/// before the runtime loads a method that needs one.
+/// Called by the native bootstrap inside MTGO. Never reference a WotC type here: the assembly resolver must be
+/// registered before the runtime loads any method that needs one.
 /// </summary>
 public static class EntryPoint
 {
     private static int _hasStarted;
 
-    /// <summary>The signature is fixed by ExecuteInDefaultAppDomain. Returns 0 when the agent is running.</summary>
+    /// <summary>The signature is dictated by ExecuteInDefaultAppDomain. Returns 0 when the agent is running.</summary>
     public static int Start(string argument)
     {
         if (Interlocked.Exchange(ref _hasStarted, 1) == 1)
@@ -34,11 +34,11 @@ public static class EntryPoint
         }
     }
 
-    // Its own method, never inlined: the WotC types are loaded only when it runs, after the resolver is in place.
+    // A separate, non-inlined method, so the WotC types load only when it runs, after the resolver is registered.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void StartWatcher() => GameWatcher.Start();
 
-    // MTGO may have loaded another version of the same assembly: use the one it already has.
+    // MTGO may have loaded a different version of the same assembly; reuse the one already loaded.
     private static Assembly? ResolveLoadedAssembly(object sender, ResolveEventArgs resolveEventArgs)
     {
         string assemblyName = new AssemblyName(resolveEventArgs.Name).Name;

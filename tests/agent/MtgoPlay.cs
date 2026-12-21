@@ -6,7 +6,7 @@ using WotC.MtGO.Client.Model.Play;
 
 namespace Haste.Agent;
 
-/// <summary>In place of agent/MtgoPlay.cs, which needs MTGO itself.</summary>
+/// <summary>Test replacement for agent/MtgoPlay.cs, which needs a running MTGO.</summary>
 internal static class MtgoPlay
 {
     public static Dictionary<ITargetSet, ITargetSet> Copies { get; } = [];
