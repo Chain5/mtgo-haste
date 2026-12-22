@@ -28,7 +28,6 @@ internal sealed class GameSession(IGame _game)
     // two at once.
     private static GameSession? _current;
 
-    private static readonly bool IsCaptureOn = File.Exists(Path.Combine(AgentLog.Folder, "capture.on"));
     private readonly GameCapture _gameCapture = new(_game);
     private readonly GameReader _gameReader = new(_game, Stops());
     private readonly Stopwatch _clock = new();
@@ -37,6 +36,7 @@ internal sealed class GameSession(IGame _game)
     private bool _isClosed;
     private bool _isReadPending;
     private long _lastFlushMs;
+    private bool _isCaptureOn;
 
     /// <summary>Sends the current game to a client that has just connected.</summary>
     public static void SendSnapshot()
@@ -149,6 +149,7 @@ internal sealed class GameSession(IGame _game)
             string path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss}-game{_game.Id}");
             _frameWriter = File.Create(path + ".frames");
             _captureWriter = new StreamWriter(path + ".jsonl");
+            _isCaptureOn = File.Exists(Path.Combine(AgentLog.Folder, "capture.on"));
             _clock.Start();
             AgentLog.Write($"Following {path}");
             // Launch the client only for a live game the player is in (MTGO also lists other people's open matches):
@@ -174,7 +175,7 @@ internal sealed class GameSession(IGame _game)
         if (update is not null)
             Publish(update);
 
-        if (IsCaptureOn)
+        if (_isCaptureOn)
         {
             AgentLog.Guard(() =>
             {
