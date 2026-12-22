@@ -28,6 +28,7 @@ internal sealed class GameSession(IGame _game)
     // two at once.
     private static GameSession? _current;
 
+    private static readonly bool IsCaptureOn = File.Exists(Path.Combine(AgentLog.Folder, "capture.on"));
     private readonly GameCapture _gameCapture = new(_game);
     private readonly GameReader _gameReader = new(_game, Stops());
     private readonly Stopwatch _clock = new();
@@ -172,11 +173,14 @@ internal sealed class GameSession(IGame _game)
         if (update is not null)
             Publish(update);
 
-        AgentLog.Guard(() =>
+        if (IsCaptureOn)
         {
-            foreach (string change in _gameCapture.ReadChanges())
-                _captureWriter.WriteLine(change);
-        });
+        AgentLog.Guard(() =>
+            {
+                foreach (string change in _gameCapture.ReadChanges())
+                    _captureWriter.WriteLine(change);
+            });
+        }
 
         WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
     }
