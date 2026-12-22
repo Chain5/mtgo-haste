@@ -1089,6 +1089,36 @@ TEST_CASE("attack all chooses the next attacker") {
     REQUIRE_FALSE(haste::canStillAttack(*makeCard(6, 0, protocol::Zone::Battlefield)));
 }
 
+TEST_CASE("runs the clicks made while waiting") {
+    protocol::ActionT action;
+    action.id = 4;
+    const haste::GameState gameState = stateOf(tableWithAction(action));
+    haste::Interaction interaction;
+    interaction.clickCard(gameState, 20);
+    REQUIRE(interaction.takeCommand());
+
+    interaction.advance(1); // later than a double click
+    interaction.clickCard(gameState, 20); // MTGO has not answered yet: queued, not lost
+    REQUIRE_FALSE(interaction.takeCommand());
+    REQUIRE(interaction.isQueued(20));
+    interaction.clickCard(gameState, 20); // a double click: ignored
+    interaction.onTableChanged(gameState);
+    REQUIRE(interaction.takeCommand()->action_id == 4);
+    REQUIRE_FALSE(interaction.isQueued(20));
+    interaction.onTableChanged(gameState);
+    REQUIRE_FALSE(interaction.takeCommand()); // the double click was not queued
+
+    interaction.advance(1);
+    interaction.clickCard(gameState, 20); // nothing is waiting: sent right away
+    REQUIRE(interaction.takeCommand());
+    interaction.advance(1);
+    interaction.clickCard(gameState, 20);
+    REQUIRE(interaction.isQueued(20));
+    interaction.onRefused("No");
+    interaction.onTableChanged(gameState);
+    REQUIRE_FALSE(interaction.takeCommand()); // a refusal drops the queue
+}
+
 } // namespace
 
 int main(int argumentCount, char** arguments) {

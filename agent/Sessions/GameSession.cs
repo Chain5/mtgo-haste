@@ -176,7 +176,7 @@ internal sealed class GameSession(IGame _game)
 
         if (IsCaptureOn)
         {
-        AgentLog.Guard(() =>
+            AgentLog.Guard(() =>
             {
                 foreach (string change in _gameCapture.ReadChanges())
                     _captureWriter.WriteLine(change);

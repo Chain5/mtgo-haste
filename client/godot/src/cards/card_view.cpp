@@ -179,7 +179,7 @@ void CardView::_process(double delta) {
         set_process(card_.is_summoning_sick); // its waves animate forever
     }
 
-    // The wave move slowly: 30 redraws a second look the same as one per frame. Counted on the shared clock,
+    // The waves move slowly: 30 redraws a second look the same as one per frame. Counted on the shared clock,
     // so all the summoning-sick cards redraw in the same frame.
     constexpr std::uint64_t WaveFrameMs = 33;
     const std::uint64_t waveFrame = godot::Time::get_singleton()->get_ticks_msec() / WaveFrameMs;

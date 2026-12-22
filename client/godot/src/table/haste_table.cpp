@@ -392,6 +392,7 @@ void HasteTable::handle(const protocol::Envelope& envelope) {
             if (update->is_snapshot() || update->game() != nullptr || (update->cards() != nullptr && !update->cards()->empty())
                 || (update->removed_card_ids() != nullptr && !update->removed_card_ids()->empty())) {
                 interaction_.onTableChanged(gameState_);
+                sendCommand();
                 attackNext();
             }
         } else if (gameState_.hasSnapshot()) {
@@ -968,7 +969,7 @@ void HasteTable::showInteraction() {
                             : timesChosen > 1 ? "x" + std::to_string(timesChosen)
                                               : "");
         cardView->setDamage(interaction_.damageOn(cardId));
-        cardView->setWaiting(interaction_.isWaitingFor(cardId));
+        cardView->setWaiting(interaction_.isWaitingFor(cardId) || interaction_.isQueued(cardId));
     }
     choicePanel_->showAction(interaction_.listedChoice(), gameState_, cardImages_);
     queue_redraw();
