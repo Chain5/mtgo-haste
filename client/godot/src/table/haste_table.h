@@ -68,7 +68,7 @@ private:
     };
 
     // Prompt buttons that Haste adds to MTGO's options.
-    enum class Extra { None, BeginSideboarding, ReturnToLobby, AttackAll };
+    enum class Extra { None, BeginSideboarding, ReturnToLobby, AttackAll, CancelAttacks };
 
     struct PromptButton {
         std::string text;
@@ -127,7 +127,7 @@ private:
     void sendMenu(int menuKind); // an int, because Godot signals cannot carry a MenuKind
     void sendStop(const StepHalf& stepHalf, bool isYield);
     void pressExtra(Extra extra);
-    // Attack All sends one attacker at a time, each after MTGO has applied the previous one.
+    // All Attack and Cancel Attacks send one creature at a time, each after MTGO has applied the previous one.
     void attackNext();
 
     // Updating the nodes from the game state.
@@ -215,7 +215,8 @@ private:
     int promptHiddenLines_ = 0; // set by drawPrompt: how far the text can scroll
     std::string promptText_; // the text promptFirstLine_ refers to
     bool isAttackingAll_ = false;
-    std::int32_t attackerSentId_ = 0; // the last attacker sent by Attack All
+    bool isCancelAttack_ = false;
+    std::int32_t attackerSentId_ = 0; // the last creature sent by All Attack or Cancel Attacks
     bool isSideboardBegun_ = false; // set after the game results
     std::int32_t resultsGameId_ = 0; // the game whose results were shown
     std::optional<StepHalf> hoveredStepHalf_;

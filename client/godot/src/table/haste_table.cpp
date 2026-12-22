@@ -410,6 +410,7 @@ void HasteTable::handle(const protocol::Envelope& envelope) {
             interaction_.onRefused(reason);
         }
         isAttackingAll_ = false;
+        isCancelAttack_ = false;
         hasChanged_ = true;
     } else if (const protocol::Sideboarding* sideboarding = envelope.message_as_Sideboarding()) {
         sideboard_.apply(*sideboarding);
@@ -1469,14 +1470,20 @@ bool HasteTable::isGameOver() const {
     return gameState_.hasSnapshot() && gameState_.game().status == protocol::GameStatus::Finished;
 }
 
-// MTGO's options, followed by Haste's own: Attack All, and after the game, sideboarding or returning to the lobby.
+// MTGO's options, followed by Haste's own: All Attack and Cancel Attacks, named as in MTG Arena, and after the game,
+// sideboarding or returning to the lobby.
 std::vector<HasteTable::PromptButton> HasteTable::promptButtons() const {
     std::vector<PromptButton> buttons;
     for (const Interaction::Button& button : interaction_.buttons(gameState_)) {
         buttons.push_back({button.text, button.isDefault, Extra::None});
     }
-    if (gameState_.game().phase == protocol::Phase::DeclareAttackers && !isAttackingAll_ && nextAttacker(gameState_)) {
-        buttons.push_back({"Attack All", false, Extra::AttackAll});
+    if (gameState_.game().phase == protocol::Phase::DeclareAttackers && !isAttackingAll_ && !isCancelAttack_) {
+        if (nextAttacker(gameState_)) {
+            buttons.push_back({"All Attack", false, Extra::AttackAll});
+        }
+        if (nextWithdrawal(gameState_)) {
+            buttons.push_back({"Cancel Attacks", false, Extra::CancelAttacks});
+        }
     }
     if (isGameOver() && gameState_.game().is_match_over) {
         buttons.push_back({"Return to Lobby", true, Extra::ReturnToLobby});
@@ -1509,8 +1516,9 @@ void HasteTable::pressExtra(Extra extra) {
         queue_redraw();
     } else if (extra == Extra::ReturnToLobby) {
         get_tree()->quit(); // the lobby is MTGO itself
-    } else if (extra == Extra::AttackAll) {
-        isAttackingAll_ = true;
+    } else if (extra == Extra::AttackAll || extra == Extra::CancelAttacks) {
+        isAttackingAll_ = extra == Extra::AttackAll;
+        isCancelAttack_ = extra == Extra::CancelAttacks;
         attackerSentId_ = 0;
         attackNext();
         queue_redraw();
@@ -1519,20 +1527,25 @@ void HasteTable::pressExtra(Extra extra) {
 
 
 void HasteTable::attackNext() {
-    if (!isAttackingAll_) {
+    if (!isAttackingAll_ && !isCancelAttack_) {
         return;
     }
     if (gameState_.game().phase != protocol::Phase::DeclareAttackers) {
         isAttackingAll_ = false;
+        isCancelAttack_ = false;
         return;
     }
-    if (const auto sent = gameState_.cardsById().find(attackerSentId_);
-        sent != gameState_.cardsById().end() && !sent->second.is_attacking && canStillAttack(sent->second)) {
-        return; // MTGO has not applied the previous attack yet
+    if (const auto sent = gameState_.cardsById().find(attackerSentId_); sent != gameState_.cardsById().end()) {
+        const protocol::CardT& card = sent->second;
+        const bool isPending = isAttackingAll_ ? !card.is_attacking && canStillAttack(card) : card.is_attacking && canStillWithdraw(card);
+        if (isPending) {
+            return; // MTGO has not applied the previous one yet
+        }
     }
-    const std::optional<Attack> next = nextAttacker(gameState_);
+    const std::optional<Attack> next = isAttackingAll_ ? nextAttacker(gameState_) : nextWithdrawal(gameState_);
     if (!next) {
         isAttackingAll_ = false;
+        isCancelAttack_ = false;
         return;
     }
     attackerSentId_ = next->cardId;

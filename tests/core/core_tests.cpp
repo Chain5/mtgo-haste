@@ -1098,6 +1098,30 @@ TEST_CASE("attack all chooses the next attacker") {
     REQUIRE_FALSE(haste::canStillAttack(*makeCard(6, 0, protocol::Zone::Battlefield)));
 }
 
+TEST_CASE("cancel attacks chooses the next attacker to withdraw") {
+    protocol::UpdateT update;
+    update.sequence = 1;
+    update.is_snapshot = true;
+    update.game = std::make_unique<protocol::GameInfoT>();
+    const auto addCreature = [&](std::int32_t id, const char* actionName, bool isAttacking) -> protocol::CardT& {
+        update.cards.push_back(makeCard(id, 0, protocol::Zone::Battlefield));
+        update.cards.back()->is_attacking = isAttacking;
+        update.cards.back()->actions.push_back(std::make_unique<protocol::ActionT>());
+        update.cards.back()->actions.back()->name = actionName;
+        update.cards.back()->actions.back()->id = static_cast<std::uint32_t>(id);
+        return *update.cards.back();
+    };
+    addCreature(1, "Attack Bob", false); // not attacking: nothing to cancel
+    addCreature(2, "Don't attack", true).actions.back()->must_use_mtgo = true;
+    REQUIRE_FALSE(haste::nextWithdrawal(stateOf(update)));
+
+    addCreature(3, "Don't attack", true);
+    const haste::GameState gameState = stateOf(update);
+    REQUIRE(haste::nextWithdrawal(gameState) == haste::Attack{3, 3});
+    REQUIRE(haste::canStillWithdraw(gameState.cardsById().at(3)));
+    REQUIRE_FALSE(haste::canStillWithdraw(gameState.cardsById().at(1)));
+}
+
 TEST_CASE("runs the clicks made while waiting") {
     protocol::ActionT action;
     action.id = 4;
