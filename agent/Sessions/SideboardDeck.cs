@@ -48,7 +48,7 @@ internal static class SideboardDeck
     public static string? Submit(IMatch match, List<int> mainDeckIds)
     {
         if (!IsOpen(match) || match.DeckForSideboarding is null)
-            return "It is not the time to change the deck";
+            return Texts.NotTimeToChangeDeck;
 
         // Work on a copy, as MTGO's own window does, so the original keeps matching the server's state.
         IDeck deck = match.DeckForSideboarding.Clone();
@@ -67,16 +67,16 @@ internal static class SideboardDeck
         Dictionary<int, int> countsBefore = CountsIn(match.DeckForSideboarding, DeckRegion.MainDeck, DeckRegion.Sideboard);
         if (!AreSame(CountsIn(deck, DeckRegion.MainDeck), wantedCounts)
             || !AreSame(CountsIn(deck, DeckRegion.MainDeck, DeckRegion.Sideboard), countsBefore))
-            return "These are not the cards of the deck";
+            return Texts.NotTheCardsOfDeck;
 
         bool isLegal = deck.Format is not IPlayFormat format
             || (format.Type == PlayFormatType.Constructed
                 ? format.CheckDeckLegality(deck, ignoreBannedRestrictedErrors: true)
                 : mainDeckIds.Count >= format.MinimumDeckSize);
         if (!isLegal)
-            return "MTGO does not allow this deck in this format";
+            return Texts.DeckNotAllowed;
 
-        return MtgoPlay.SubmitDeck(match, deck) ? null : "MTGO did not take the deck";
+        return MtgoPlay.SubmitDeck(match, deck) ? null : Texts.DeckNotTaken;
     }
 
     public static bool IsOpen(IMatch match) =>

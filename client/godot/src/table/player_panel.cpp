@@ -7,6 +7,7 @@
 #include "cards/card_view.h"
 #include "common/draw_utils.h"
 #include "common/theme.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -75,13 +76,13 @@ void drawExtras(godot::CanvasItem& canvas, const PlayerPanelView& view, const Re
     const float unit = picture.height / 100;
     std::string marks;
     if (player.poison > 0) {
-        marks += "Poison " + std::to_string(player.poison) + "\n";
+        marks += texts::Poison + std::to_string(player.poison) + "\n";
     }
     if (player.energy > 0) {
-        marks += "Energy " + std::to_string(player.energy) + "\n";
+        marks += texts::Energy + std::to_string(player.energy) + "\n";
     }
     if (player.dungeons_completed > 0) {
-        marks += "Dungeons " + std::to_string(player.dungeons_completed) + "\n";
+        marks += texts::Dungeons + std::to_string(player.dungeons_completed) + "\n";
     }
     drawText(canvas, view.font, view.symbols, marks, {picture.x + 6, picture.y + 6 * unit, picture.width - 12, 0}, static_cast<int>(11 * unit), 2,
              theme::White);

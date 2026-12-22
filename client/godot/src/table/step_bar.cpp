@@ -6,6 +6,7 @@
 
 #include "common/draw_utils.h"
 #include "common/theme.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -13,11 +14,6 @@ namespace protocol = Haste::Protocol;
 
 namespace {
 
-constexpr std::array<const char*, 12> StepNames{"Untap", "Upkeep", "Draw", "First Main", "Begin Combat", "Attack",
-                                                "Block", "Damage", "End Combat", "Second Main", "End", "Cleanup"};
-// The labels MTGO writes on the bar.
-constexpr std::array<const char*, 12> StepLabels{"Untap", "Upkeep", "Draw", "Main", "Begin Combat", "Attack",
-                                                 "Block", "Damage", "End Combat", "Main", "End", "Cleanup"};
 
 // The gold ring around the current step.
 void drawCurrentStep(godot::CanvasItem& canvas, const Rect& step) {
@@ -61,11 +57,11 @@ std::optional<StepHalf> stepHalfAt(const TableLayout& layout, bool areStepsLocke
 
 godot::String stepBarTooltip(const TableLayout& layout, bool areStepsLocked, godot::Vector2 position) {
     if (contains(layout.stepLock, position.x, position.y)) {
-        return areStepsLocked ? "The stops are locked: click to change them again" : "Lock the stops, so that a click does not change them";
+        return areStepsLocked ? texts::StopsLockedTooltip : texts::LockStopsTooltip;
     }
     if (const std::optional<StepHalf> stepHalf = stepHalfAt(layout, areStepsLocked, position)) {
-        return godot::vformat(stepHalf->isMine ? "%s, your turn" : "%s, their turn", StepNames[static_cast<std::size_t>(stepHalf->phase) - 1])
-            + "\nClick: stop here, or not\nRight click: pass until here";
+        const char* stepName = texts::StepNames[static_cast<std::size_t>(stepHalf->phase) - 1];
+        return godot::vformat(stepHalf->isMine ? texts::StepInYourTurn : texts::StepInTheirTurn, stepName) + texts::StepTooltipHelp;
     }
     return {};
 }
@@ -81,7 +77,7 @@ void drawStepBar(godot::CanvasItem& canvas, const StepBarView& view) {
     canvas.draw_line({bar.x, bar.y + 0.5F}, {bar.x + bar.width, bar.y + 0.5F}, theme::StepBarLine);
     const int turnFontSize = static_cast<int>(turn.height * 0.42F);
     canvas.draw_string(view.font, {turn.x + 8, turn.y + turn.height / 2 + static_cast<float>(turnFontSize) * 0.36F},
-                       godot::vformat("Turn %d: %s", view.game.turn, view.activePlayerName), godot::HORIZONTAL_ALIGNMENT_LEFT,
+                       godot::vformat(texts::TurnOf, view.game.turn, view.activePlayerName), godot::HORIZONTAL_ALIGNMENT_LEFT,
                        turn.width - 8, turnFontSize, theme::White);
 
     const std::array<Rect, 12> steps = layoutSteps(layout.stepBar);
@@ -96,10 +92,10 @@ void drawStepBar(godot::CanvasItem& canvas, const StepBarView& view) {
         int fontSize = static_cast<int>(step.height * 0.4F);
         const int minFontSize = static_cast<int>(step.height * 0.3F);
         while (fontSize > minFontSize
-               && view.font->get_string_size(StepLabels[index], godot::HORIZONTAL_ALIGNMENT_LEFT, -1, fontSize).x > step.width - 6) {
+               && view.font->get_string_size(texts::StepLabels[index], godot::HORIZONTAL_ALIGNMENT_LEFT, -1, fontSize).x > step.width - 6) {
             --fontSize;
         }
-        canvas.draw_string(view.font, {step.x, step.y + step.height / 2 + static_cast<float>(fontSize) * 0.36F}, StepLabels[index],
+        canvas.draw_string(view.font, {step.x, step.y + step.height / 2 + static_cast<float>(fontSize) * 0.36F}, texts::StepLabels[index],
                            godot::HORIZONTAL_ALIGNMENT_CENTER, step.width, fontSize, isCurrent ? theme::White : theme::StepText);
 
         const auto stop = std::ranges::find_if(view.game.stops, [&](const auto& candidate) { return candidate->phase == phase; });

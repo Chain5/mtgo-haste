@@ -8,6 +8,7 @@
 #include <godot_cpp/classes/v_scroll_bar.hpp>
 
 #include "common/theme.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -88,9 +89,9 @@ void SideboardPanel::_ready() {
     noteLabel_ = addLabel(*footer, FontSize, Grey);
     noteLabel_->set_h_size_flags(SIZE_EXPAND_FILL);
     noteLabel_->set_autowrap_mode(godot::TextServer::AUTOWRAP_WORD_SMART);
-    undoButton_ = addButton(*footer, "Undo the changes");
+    undoButton_ = addButton(*footer, texts::UndoChanges);
     undoButton_->connect("pressed", callable_mp(this, &SideboardPanel::onUndo));
-    submitButton_ = addButton(*footer, "Submit the deck");
+    submitButton_ = addButton(*footer, texts::SubmitDeck);
     godot::Ref<godot::StyleBoxFlat> submitBackground;
     submitBackground.instantiate();
     submitBackground->set_bg_color(theme::BadgeBottom);
@@ -113,17 +114,17 @@ void SideboardPanel::refresh() {
     if (!sideboard.isOpen()) {
         return;
     }
-    countLabels_[Main]->set_text(godot::vformat("Main deck: %d", sideboard.mainCount()));
-    countLabels_[Reserve]->set_text(godot::vformat("Sideboard: %d", sideboard.sideboardCount()));
+    countLabels_[Main]->set_text(godot::vformat(texts::MainDeckCount, sideboard.mainCount()));
+    countLabels_[Reserve]->set_text(godot::vformat(texts::SideboardCount, sideboard.sideboardCount()));
     fillList(Main);
     fillList(Reserve);
 
     const std::string problem = sideboard.problem();
     const bool hasToFix = !sideboard.refusal().empty() || !problem.empty();
-    noteLabel_->set_text(sideboard.isSubmitted()      ? godot::String("Deck submitted. Waiting for the next game")
+    noteLabel_->set_text(sideboard.isSubmitted()      ? godot::String(texts::DeckSubmitted)
                          : !sideboard.refusal().empty() ? godot::String::utf8(sideboard.refusal().c_str())
                          : hasToFix                     ? godot::String(problem.c_str())
-                             : godot::String("Click: move a copy to the other side.   Shift + click: move all of them.   Right click (hold) or Q: see it big."));
+                             : godot::String(texts::SideboardHelp));
     noteLabel_->add_theme_color_override("font_color", sideboard.isSubmitted() ? Accent : hasToFix ? Warning : Grey);
     undoButton_->set_disabled(sideboard.isSubmitted() || !sideboard.hasChanged());
     submitButton_->set_disabled(sideboard.isSubmitted() || !problem.empty());

@@ -32,6 +32,7 @@
 #include "core/game/playable.h"
 #include "core/layout/table_layout.h"
 #include "core/stream/frame_writer.h"
+#include "core/texts.h"
 #include "table/player_panel.h"
 
 namespace haste {
@@ -44,7 +45,6 @@ using namespace theme;
 
 constexpr float DragDistance = 8; // a shorter move is a click
 
-constexpr std::array<const char*, 5> PileNames{"Graveyard", "Exile", "Revealed", "Command and effects", "Sideboard"};
 
 // Menu entries that are Haste's own. MTGO's entries use their MenuKind as id, which stays below 100.
 enum ClientMenu {
@@ -52,27 +52,6 @@ enum ClientMenu {
     // The settings, in this order: onMenuPressed saves them when the id falls in this range.
     RedZoneOpen, StepBarShown, Animations, RestoreDefaults, HideChat, HideLog, IgnoreChat
 };
-
-constexpr const char* Shortcuts =
-    "1 / Space\tOK, pass\n"
-    "2\tPass until somebody does something\n"
-    "3\tYes\n"
-    "4\tNo\n"
-    "5\tClear all the automation\n"
-    "6\tPass the turn\n"
-    "7\tStack abilities automatically, on or off\n"
-    "8\tPass when there is no possible play, on or off\n"
-    "0\tPass until the next end step\n"
-    "Ctrl (hold)\tKeep priority after this action\n"
-    "Ctrl + Z\tUndo\n"
-    "W (hold)\tA click on a card takes its mana\n"
-    "Q (hold)\tThe card under the mouse, as big as it can be\n"
-    "Enter\tWrite in the chat\n"
-    "Esc\tCancel\n"
-    "F1\tThis list\n"
-    "F11\tFull screen\n\n"
-    "Right click on a card (hold): see it big.   On the table: the menu.\n"
-    "Click a step: stop there, above in their turn, below in yours.   Right click: pass until there.";
 
 godot::Ref<godot::StyleBoxFlat> toolbarButtonBox(const godot::Color& color) {
     godot::Ref<godot::StyleBoxFlat> box;
@@ -125,12 +104,12 @@ void HasteTable::_ready() {
 #ifdef _WIN32
     try {
         pipeClient_ = std::make_unique<PipeClient>(inbox_);
-        status_ = "Waiting for MTGO";
+        status_ = texts::WaitingForMtgo;
     } catch (const std::system_error& error) {
-        status_ = godot::String("Cannot start the pipe to MTGO: ") + error.what();
+        status_ = godot::String(texts::CannotStartPipe) + error.what();
     }
 #else
-    status_ = "MTGO runs only on Windows. Here, start with: -- --replay=<file.frames>";
+    status_ = texts::OnlyOnWindows;
 #endif
 }
 
@@ -209,9 +188,9 @@ void HasteTable::buildNodes() {
     add_child(menu_);
 
     concedeDialog_ = memnew(godot::ConfirmationDialog);
-    concedeDialog_->set_title("Concede");
-    concedeDialog_->set_text("Do you want to concede this game?");
-    concedeDialog_->set_ok_button_text("Concede the game");
+    concedeDialog_->set_title(texts::ConcedeTitle);
+    concedeDialog_->set_text(texts::ConcedeQuestion);
+    concedeDialog_->set_ok_button_text(texts::ConcedeButton);
     concedeDialog_->connect("confirmed", callable_mp(this, &HasteTable::sendMenu).bind(static_cast<int>(protocol::MenuKind::Concede)));
     add_child(concedeDialog_);
 
@@ -224,7 +203,7 @@ void HasteTable::buildNodes() {
 // The F1 overlay that lists the keyboard shortcuts.
 void HasteTable::buildShortcutsHelp() {
     shortcuts_ = memnew(godot::Label);
-    shortcuts_->set_text(Shortcuts);
+    shortcuts_->set_text(texts::ShortcutsHelp);
     godot::PackedFloat32Array tabStops;
     tabStops.push_back(130);
     shortcuts_->set_tab_stops(tabStops);
@@ -250,8 +229,8 @@ void HasteTable::buildToolbar() {
         const char* tooltip;
         ClientMenu menuId;
     };
-    for (const Tool& tool : {Tool{Icon::Settings, "Menu", OpenMenu}, Tool{Icon::Chat, "Chat", OpenChatMenu},
-                             Tool{Icon::Keyboard, "Keyboard shortcuts (F1)", ViewShortcuts}}) {
+    for (const Tool& tool : {Tool{Icon::Settings, texts::MenuTooltip, OpenMenu}, Tool{Icon::Chat, texts::ChatTooltip, OpenChatMenu},
+                             Tool{Icon::Keyboard, texts::ShortcutsTooltip, ViewShortcuts}}) {
         godot::Button* button = memnew(godot::Button);
         button->set_button_icon(icons_[static_cast<std::size_t>(tool.icon)]);
         button->set_expand_icon(true);
@@ -285,7 +264,7 @@ void HasteTable::buildWindowButtons() {
 
     closeButton_ = memnew(godot::Button);
     closeButton_->set_text(godot::String::utf8("\u2715"));
-    closeButton_->set_tooltip_text("Close Haste. The game goes on in MTGO");
+    closeButton_->set_tooltip_text(texts::CloseHasteTooltip);
     closeButton_->set_focus_mode(FOCUS_NONE); // keyboard input is for the game
     closeButton_->set_flat(true);
     closeButton_->add_theme_color_override("font_color", Grey);
@@ -299,7 +278,7 @@ void HasteTable::buildWindowButtons() {
 
 void HasteTable::startReplay(const godot::String& path) {
     const godot::PackedByteArray frames = godot::FileAccess::get_file_as_bytes(path);
-    status_ = frames.is_empty() ? "Cannot read " + path : godot::String("Replay");
+    status_ = frames.is_empty() ? texts::CannotRead + path : godot::String(texts::Replay);
     replay_.emplace(std::span(frames.ptr(), static_cast<std::size_t>(frames.size())));
 }
 
@@ -382,7 +361,7 @@ void HasteTable::readPipe() {
 void HasteTable::handle(const protocol::Envelope& envelope) {
     if (const protocol::Hello* hello = envelope.message_as_Hello()) {
         const bool isSameVersion = hello->protocol_version() == static_cast<std::uint16_t>(protocol::ProtocolVersion::Current);
-        status_ = isSameVersion ? "" : "The agent in MTGO is of another version: restart MTGO";
+        status_ = isSameVersion ? "" : texts::OtherAgentVersion;
         hasChanged_ = true;
     } else if (const protocol::Update* update = envelope.message_as_Update()) {
         if (gameState_.apply(*update)) {
@@ -403,7 +382,7 @@ void HasteTable::handle(const protocol::Envelope& envelope) {
 #endif
         }
     } else if (const protocol::CommandRefused* refused = envelope.message_as_CommandRefused()) {
-        const std::string reason = refused->reason() != nullptr ? refused->reason()->str() : "MTGO refused it";
+        const std::string reason = refused->reason() != nullptr ? refused->reason()->str() : texts::MtgoRefused;
         if (sideboard_.isOpen()) {
             sideboard_.onRefused(reason);
         } else {
@@ -532,7 +511,7 @@ void HasteTable::pressKey(const godot::InputEventKey& key) {
         break;
     case godot::KEY_3:
     case godot::KEY_4:
-        interaction_.pressNamed(gameState_, key.get_keycode() == godot::KEY_3 ? "Yes" : "No");
+        interaction_.pressNamed(gameState_, key.get_keycode() == godot::KEY_3 ? "Yes" : "No"); // MTGO's buttons, and texts::Yes
         sendCommand();
         break;
     case godot::KEY_5:
@@ -685,22 +664,22 @@ void HasteTable::openMenu(const godot::Vector2& position) {
         menu_->set_item_as_checkable(-1, entry->is_toggle);
         menu_->set_item_checked(-1, entry->is_on);
     }
-    menu_->add_separator("Display Settings:");
+    menu_->add_separator(texts::DisplaySettings);
     const auto addCheck = [&](int id, const godot::String& text, bool isOn) {
         menu_->add_check_item(text, id);
         menu_->set_item_checked(-1, isOn);
     };
-    addCheck(RedZoneOpen, "Keep the \"Red Zone\" always open", settings_.isRedZoneAlwaysOpen);
-    addCheck(StepBarShown, "Show Phase Ladder", settings_.isStepBarShown);
-    addCheck(Animations, "Enable Animations", settings_.areAnimationsOn);
-    add(RestoreDefaults, "Restore Defaults", godot::KEY_NONE);
+    addCheck(RedZoneOpen, texts::RedZoneOpen, settings_.isRedZoneAlwaysOpen);
+    addCheck(StepBarShown, texts::ShowStepBar, settings_.isStepBarShown);
+    addCheck(Animations, texts::EnableAnimations, settings_.areAnimationsOn);
+    add(RestoreDefaults, texts::RestoreDefaults, godot::KEY_NONE);
     menu_->add_separator();
     if (std::ranges::any_of(layout_.piles, [](const PilePlace& place) { return place.pile.kind == PileKind::Sideboard && place.cardCount > 0; })) {
-        add(ViewSideboard, "View Sideboard", godot::KEY_NONE);
+        add(ViewSideboard, texts::ViewSideboard, godot::KEY_NONE);
     }
-    add(ViewShortcuts, "Keyboard Shortcuts", godot::KEY_F1);
-    add(FullScreen, "Full Screen", godot::KEY_F11);
-    add(Close, "Close Haste", godot::KEY_NONE);
+    add(ViewShortcuts, texts::KeyboardShortcuts, godot::KEY_F1);
+    add(FullScreen, texts::FullScreen, godot::KEY_F11);
+    add(Close, texts::CloseHaste, godot::KEY_NONE);
     menu_->popup({static_cast<int>(position.x), static_cast<int>(position.y), 0, 0});
 }
 
@@ -709,7 +688,9 @@ void HasteTable::openChatMenu(const godot::Vector2& position) {
     menu_->clear();
     menu_->reset_size();
     for (const auto& [id, text, isOn] : std::initializer_list<std::tuple<int, const char*, bool>>{
-             {HideChat, "Hide Chat", !settings_.isChatShown}, {HideLog, "Hide Game Log", !settings_.isLogShown}, {IgnoreChat, "Ignore Chat", settings_.isIgnoringChat}}) {
+             {HideChat, texts::HideChat, !settings_.isChatShown},
+             {HideLog, texts::HideLog, !settings_.isLogShown},
+             {IgnoreChat, texts::IgnoreChat, settings_.isIgnoringChat}}) {
         menu_->add_check_item(text, id);
         menu_->set_item_checked(-1, isOn);
     }
@@ -780,7 +761,7 @@ void HasteTable::onMenuPressed(int id) {
 void HasteTable::showWindowMode() {
     const bool isFullScreen = godot::DisplayServer::get_singleton()->window_get_mode() == godot::DisplayServer::WINDOW_MODE_FULLSCREEN;
     fullScreenButton_->set_button_icon(icons_[static_cast<std::size_t>(isFullScreen ? Icon::Windowed : Icon::FullScreen)]);
-    fullScreenButton_->set_tooltip_text(isFullScreen ? "Leave the full screen (F11)" : "Full screen (F11)");
+    fullScreenButton_->set_tooltip_text(isFullScreen ? texts::LeaveFullScreenTooltip : texts::FullScreenTooltip);
 }
 
 void HasteTable::toggleFullScreen() {
@@ -807,7 +788,7 @@ godot::String HasteTable::_get_tooltip(const godot::Vector2& position) const {
     }
     for (const PilePlace& place : layout_.piles) {
         if (contains(place.icon, position.x, position.y)) {
-            return PileNames[static_cast<std::size_t>(place.pile.kind)];
+            return texts::PileNames[static_cast<std::size_t>(place.pile.kind)];
         }
     }
     return {};
@@ -925,7 +906,7 @@ void HasteTable::send(protocol::CommandT& command) {
         return;
     }
 #endif
-    interaction_.onRefused("This is a recording: nothing is sent.");
+    interaction_.onRefused(texts::NothingSentInRecording);
     showInteraction();
 }
 
@@ -1000,8 +981,9 @@ void HasteTable::showSideboard() {
     const auto localPlayer = std::ranges::find_if(gameState_.playersBySeat(), [](const auto& entry) { return entry.second.is_local; });
     const auto& winners = gameState_.game().winner_seats;
     const bool isLocalWinner = localPlayer != gameState_.playersBySeat().end() && std::ranges::find(winners, localPlayer->first) != winners.end();
-    const godot::String title = winners.empty() ? "Change your deck"
-        : isLocalWinner ? "You won the game. Change your deck for the next one" : "You lost the game. Change your deck for the next one";
+    const godot::String title = winners.empty() ? texts::ChangeYourDeck
+        : isLocalWinner                         ? texts::YouWonChangeDeck
+                                                : texts::YouLostChangeDeck;
     sideboardPanel_->show(sideboard_, cardImages_, title);
     if (isGameOver() && !isSideboardBegun_) {
         sideboardPanel_->set_visible(false); // as in MTGO, the results come first
@@ -1014,14 +996,14 @@ void HasteTable::showResults() {
         resultsPanel_->set_visible(false);
         return;
     }
-    godot::String text = "The game is a draw.";
+    godot::String text = texts::Draw;
     if (!game.winner_seats.empty()) {
         godot::PackedStringArray names;
         for (const std::uint8_t seat : game.winner_seats) {
             const auto winner = gameState_.playersBySeat().find(seat);
             names.push_back(winner != gameState_.playersBySeat().end() ? toGodot(winner->second.name) : godot::String("?"));
         }
-        text = godot::String(", ").join(names) + " wins!";
+        text = godot::String(", ").join(names) + texts::Wins;
     }
     const ResultsPanel::Next next = game.is_match_over ? ResultsPanel::Next::Lobby
         : sideboard_.isOpen() && !isSideboardBegun_ ? ResultsPanel::Next::Sideboarding : ResultsPanel::Next::Nothing;
@@ -1233,11 +1215,11 @@ void HasteTable::showOpenPile(int childIndex) {
     pileBackground_->set_size({openPile.area.width, openPile.area.height});
 
     const auto player = gameState_.playersBySeat().find(openPile.pile.seat);
-    godot::String title = godot::vformat("%s of %s: %d", PileNames[static_cast<std::size_t>(openPile.pile.kind)],
+    godot::String title = godot::vformat(texts::PileTitle, texts::PileNames[static_cast<std::size_t>(openPile.pile.kind)],
                                          player != gameState_.playersBySeat().end() ? toGodot(player->second.name) : godot::String("?"),
                                          static_cast<int>(openPile.cardCount));
     if (openPile.lastFirstRow > 0) {
-        title += godot::vformat("      Row %d of %d, turn the wheel", openPile.firstRow + 1, openPile.lastFirstRow + 1);
+        title += godot::vformat(texts::PileRows, openPile.firstRow + 1, openPile.lastFirstRow + 1);
     }
     pileTitle_->set_text(title);
 }
@@ -1319,10 +1301,11 @@ void HasteTable::drawTitleBar() {
         }
     }
     const int playerCount = static_cast<int>(gameState_.playersBySeat().size());
-    godot::String title = game.match_id == 0 ? godot::String("Replay") : godot::vformat("(%s): %s: Vs. %s",
-        playerCount == 2 ? godot::String("1-on-1") : godot::vformat("%d players", playerCount), toGodot(game.format_name), toGodot(opponents));
+    const godot::String players = playerCount == 2 ? godot::String(texts::OneOnOne) : godot::vformat(texts::PlayerCount, playerCount);
+    godot::String title = game.match_id == 0 ? godot::String(texts::Replay)
+                                             : godot::vformat(texts::TitleOfGame, players, toGodot(game.format_name), toGodot(opponents));
     if (game.match_id != 0) {
-        title += godot::vformat("        Match # %d - Game # %d", game.match_id, game.game_id);
+        title += godot::vformat(texts::MatchAndGame, game.match_id, game.game_id);
     }
     const int fontSize = static_cast<int>(bar.height * 0.5F);
     draw_string(get_theme_default_font(), {bar.x + 12, bar.y + bar.height / 2 + static_cast<float>(fontSize) * 0.36F}, title,
@@ -1479,16 +1462,16 @@ std::vector<HasteTable::PromptButton> HasteTable::promptButtons() const {
     }
     if (gameState_.game().phase == protocol::Phase::DeclareAttackers && !isAttackingAll_ && !isCancelAttack_) {
         if (nextAttacker(gameState_)) {
-            buttons.push_back({"All Attack", false, Extra::AttackAll});
+            buttons.push_back({texts::AllAttack, false, Extra::AttackAll});
         }
         if (nextWithdrawal(gameState_)) {
-            buttons.push_back({"Cancel Attacks", false, Extra::CancelAttacks});
+            buttons.push_back({texts::CancelAttacks, false, Extra::CancelAttacks});
         }
     }
     if (isGameOver() && gameState_.game().is_match_over) {
-        buttons.push_back({"Return to Lobby", true, Extra::ReturnToLobby});
+        buttons.push_back({texts::ReturnToLobby, true, Extra::ReturnToLobby});
     } else if (isGameOver() && sideboard_.isOpen() && !isSideboardBegun_) {
-        buttons.push_back({"Begin Sideboard", true, Extra::BeginSideboarding});
+        buttons.push_back({texts::BeginSideboard, true, Extra::BeginSideboarding});
     }
     return buttons;
 }
@@ -1568,9 +1551,9 @@ void HasteTable::drawPrompt(const Rect& area) {
     const float textWidth = area.width - 20;
     // Show the active automation, otherwise steps that pass by themselves look like a bug.
     const bool isYielding = std::ranges::any_of(game.stops, [](const auto& stop) { return stop->is_yield_to_mine || stop->is_yield_to_theirs; });
-    const godot::String automation = isOn(protocol::MenuKind::YieldThisTurn) ? "Passing the whole turn (5 clears)"
-        : isYielding ? "Passing until the marked step (5 clears)"
-        : isOn(protocol::MenuKind::NoPossiblePlay) ? "Passing when there is no play (8)"
+    const godot::String automation = isOn(protocol::MenuKind::YieldThisTurn) ? texts::PassingWholeTurn
+        : isYielding ? texts::PassingUntilMarkedStep
+        : isOn(protocol::MenuKind::NoPossiblePlay) ? texts::PassingWhenNoPlay
         : status_;
     float textTop = area.y + 12;
     if (!automation.is_empty()) {

@@ -14,17 +14,17 @@ internal static class CommandRunner
     public static string? Run(IGame game, CommandT command)
     {
         if (game.IsReplay)
-            return "This is a replay";
+            return Texts.Replay;
 
         IReadOnlyList<IGameAction>? gameActions = command.CardId == 0
             ? GameActions.OfPrompt(game)
             : GameCapture.ReadCards(game).FirstOrDefault(gameCard => gameCard.Id == command.CardId)?.Actions?.ToList<IGameAction>();
         if (gameActions is null || command.ActionId >= gameActions.Count)
-            return "This is not possible any more";
+            return Texts.NotPossibleAnyMore;
 
         IGameAction gameAction = gameActions[(int)command.ActionId];
         if (!GameActions.IsSupported(gameAction))
-            return "Do this one in MTGO";
+            return Texts.DoThisInMtgo;
 
         var cardAction = gameAction as ICardAction;
         try
@@ -49,7 +49,7 @@ internal static class CommandRunner
         {
             AgentLog.Write(exception.ToString());
             Undo(cardAction);
-            return "MTGO refused it";
+            return Texts.MtgoRefused;
         }
     }
 
@@ -73,10 +73,10 @@ internal static class CommandRunner
             || amounts.Sum(entry => entry.Amount) != targetIds.Count
             || targetIds.Count < assignment.MinimumTotal || targetIds.Count > assignment.MaximumTotal)
         {
-            return "The damage cannot be divided this way";
+            return Texts.DamageCannotBeDivided;
         }
         if (game.Prompt.Options.Values.SelectMany(gameActions => gameActions).FirstOrDefault(GameActions.IsOk) is not IGameAction okAction)
-            return "This is not possible any more";
+            return Texts.NotPossibleAnyMore;
 
         // Same sequence as MTGO: first the damage division, then the OK that closes the prompt. The division creates a new
         // game state, which makes the OK's timestamp stale, so the timestamp check is skipped.
@@ -92,7 +92,7 @@ internal static class CommandRunner
         var cardIds = targetChoices.SelectMany(targetChoice => targetChoice.TargetIds ?? []).ToList();
         var offeredCards = orderingAction.OrderedTargets.ToList();
         if (!cardIds.OrderBy(cardId => cardId).SequenceEqual(offeredCards.Select(gameCard => gameCard.Id).OrderBy(cardId => cardId)))
-            return "These are not the cards to put in order";
+            return Texts.NotTheCardsToOrder;
 
         // Same sequence as MTGO: send the new order only if the player changed it, then the OK with its stale timestamp
         // ignored. See AssignDamage.
@@ -115,7 +115,7 @@ internal static class CommandRunner
         if (gameAction is INumericAction numericAction && GameActions.HasNumberToType(numericAction))
         {
             if (choice < numericAction.Minimum || choice > numericAction.Maximum)
-                return "This number is not allowed";
+                return Texts.NumberNotAllowed;
             numericAction.ChosenNumber = choice;
             return null;
         }
@@ -125,11 +125,11 @@ internal static class CommandRunner
         {
             return gameAction is IManaPoolAction or INumericAction or ISelectFromListAction or ISelectPlayerAction
                     or ICardSelectorAction or ICardWishAction
-                ? "There is nothing to choose"
+                ? Texts.NothingToChoose
                 : null;
         }
         if (choice < 0 || choice >= choices.Count)
-            return "This choice does not exist";
+            return Texts.ChoiceDoesNotExist;
         choices[choice].Choose();
         return null;
     }
@@ -145,7 +145,7 @@ internal static class CommandRunner
             if (counts.Values.Sum() != chosenModes.Count || modes.Any(mode => counts[mode.Index] > mode.Maximum)
                 || chosenModes.Count < cardAction.ModeMinChoices || modes.Sum(mode => counts[mode.Index] * mode.Weight) > cardAction.ModeMaxChoices)
             {
-                return "These modes cannot be chosen";
+                return Texts.ModesCannotBeChosen;
             }
 
             // MTGO expects the target sets in this order: the shared ones first, then those of each chosen mode, repeated once
@@ -192,21 +192,21 @@ internal static class CommandRunner
             ITargetable? target = targetSet.LegalTargets.FirstOrDefault(legalTarget => legalTarget.Id == sameTarget.Key);
 
             if (target is null || targetSet.CurrentTargets.Count >= targetSet.MaximumTargets)
-                return "These targets are not legal together";
+                return Texts.TargetsNotLegalTogether;
 
             targetSet.AddTarget(target);
             chosenTargets.Add((target, sameTarget.Count()));
         }
 
         if (targetSet.CurrentTargets.Count < targetSet.MinimumTargets && !targetSet.PutOnStackWithoutTargets)
-            return "Some targets are missing";
+            return Texts.TargetsMissing;
 
         if (targetSet.IsDistributedAmongTargets)
         {
             if (targetIds.Count > targetSet.TotalToAssign)
-                return "That is more than you can divide";
+                return Texts.MoreThanYouCanDivide;
             if (targetIds.Count < targetSet.TotalToAssign && GameActions.MustAssignAll(targetSet))
-                return "Something is left to divide";
+                return Texts.LeftToDivide;
             chosenTargets.ForEach(chosenTarget => targetSet.ModifyTargetValue(chosenTarget.Target, chosenTarget.Amount));
         }
         return null;

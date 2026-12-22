@@ -108,7 +108,7 @@ internal static class GameActions
     public static string? ConfirmTextOf(IGameAction gameAction) => gameAction switch
     {
         { ActionType: ActionType.OKWithManaBurnPrompt } => "The mana left in your pool will be lost.",
-        ICardAction { ConfirmModeString: string confirmText } => string.IsNullOrWhiteSpace(confirmText) ? "Are you sure?" : confirmText,
+        ICardAction { ConfirmModeString: string confirmText } => string.IsNullOrWhiteSpace(confirmText) ? Texts.AreYouSure : confirmText,
         _ => null,
     };
 

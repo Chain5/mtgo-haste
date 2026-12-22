@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <numeric>
 
+#include "core/texts.h"
+
 namespace haste {
 
 namespace protocol = Haste::Protocol;
@@ -62,10 +64,10 @@ void Sideboard::undoChanges() {
 
 std::string Sideboard::problem() const {
     if (mainCount() < minimumMain_) {
-        return "The main deck needs at least " + std::to_string(minimumMain_) + " cards";
+        return texts::mainDeckTooSmall(minimumMain_);
     }
     if (sideboardCount() > maximumSideboard_) {
-        return "The sideboard can have at most " + std::to_string(maximumSideboard_) + " cards";
+        return texts::sideboardTooBig(maximumSideboard_);
     }
     return {};
 }

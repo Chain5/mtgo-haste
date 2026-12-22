@@ -9,6 +9,7 @@
 
 #include "common/icons.h"
 #include "common/theme.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -22,18 +23,18 @@ struct Shortcut {
 
 // Same keys as MTGO's bar, which has no 7.
 constexpr std::array<Shortcut, 12> Shortcuts{{
-    {"Full Text\n& Actions", "Right\nClick", godot::KEY_NONE},
-    {"Show Large\nCard", "Q", godot::KEY_NONE},
-    {"Hold to\nAuto-Mana", "W", godot::KEY_NONE},
-    {"OK / Pass\n", "1", godot::KEY_1},
-    {"Pass Until\nResponse", "2", godot::KEY_2},
-    {"Yes\n", "3", godot::KEY_3},
-    {"No\n", "4", godot::KEY_4},
-    {"Clear All\nAutomation", "5", godot::KEY_5},
-    {"Pass\nTurn", "6", godot::KEY_6},
-    {"Toggle\nAuto-Pass", "8", godot::KEY_8},
-    {"Yield Until\nEnd Step", "0", godot::KEY_0},
-    {"Hold to\nKeep Priority", "CTRL", godot::KEY_NONE},
+    {texts::BarFullText, texts::BarRightClick, godot::KEY_NONE},
+    {texts::BarLargeCard, "Q", godot::KEY_NONE},
+    {texts::BarAutoMana, "W", godot::KEY_NONE},
+    {texts::BarOkPass, "1", godot::KEY_1},
+    {texts::BarPassUntilResponse, "2", godot::KEY_2},
+    {texts::BarYes, "3", godot::KEY_3},
+    {texts::BarNo, "4", godot::KEY_4},
+    {texts::BarClearAutomation, "5", godot::KEY_5},
+    {texts::BarPassTurn, "6", godot::KEY_6},
+    {texts::BarAutoPass, "8", godot::KEY_8},
+    {texts::BarYieldUntilEnd, "0", godot::KEY_0},
+    {texts::BarKeepPriority, "CTRL", godot::KEY_NONE},
 }};
 
 godot::Ref<godot::StyleBoxFlat> keyBox(const godot::Color& color, const godot::Color& border) {
@@ -107,7 +108,7 @@ void ShortcutBar::setExpanded(bool isExpanded) {
         keys_->set_visible(isExpanded);
         arrow_->set_text(godot::String::utf8(isExpanded ? "\u25BC" : "\u25B2"));
         arrow_->set_button_icon(isExpanded ? godot::Ref<godot::Texture2D>() : keyboard_); // when collapsed, MTGO shows a keyboard under the arrow
-        arrow_->set_tooltip_text(isExpanded ? "Hide the keys" : "Show the keys");
+        arrow_->set_tooltip_text(isExpanded ? texts::HideKeysTooltip : texts::ShowKeysTooltip);
         reset_size();
     }
 }

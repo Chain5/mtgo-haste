@@ -62,7 +62,7 @@ internal static class GameMenu
         CommandKind.Menu => Choose(game, command.Menu),
         CommandKind.Stop => ToggleStop(game, stops, command),
         CommandKind.Chat => Say(game, command.Text),
-        _ => "The agent does not know this",
+        _ => Texts.UnknownCommand,
     };
 
     private static IEnumerable<(MenuKind Kind, IGameAction Action)> Known(IGame game) => (game.GlobalActions?.ToList() ?? [])
@@ -72,7 +72,7 @@ internal static class GameMenu
     private static string? Choose(IGame game, MenuKind menuKind)
     {
         if (Known(game).FirstOrDefault(entry => entry.Kind == menuKind).Action is not IGameAction gameAction)
-            return "This is not possible now";
+            return Texts.NotPossibleNow;
 
         switch (menuKind)
         {
@@ -93,14 +93,14 @@ internal static class GameMenu
     {
         // MTGO never stops in the untap and cleanup steps.
         if (command.Phase is Phase.Untap or Phase.Cleanup)
-            return "Nobody can act in this step";
+            return Texts.NobodyActsInStep;
 
         if (command.IsYield)
         {
             IGamePlayerYield? gamePlayerYield = game.GamePlayerYields?.Values
                 .FirstOrDefault(candidate => GameReader.ToProtocol<Phase>(candidate.Phase) == command.Phase);
             if (gamePlayerYield is null)
-                return "This step does not exist";
+                return Texts.StepDoesNotExist;
             bool isYield = command.IsMine ? gamePlayerYield.IsYieldForLocalPlayer : gamePlayerYield.IsYieldForNextPlayer;
             YieldTo(game, gamePlayerYield, command.IsMine, !isYield);
             return null;
@@ -109,7 +109,7 @@ internal static class GameMenu
         IGamePlayerStop? gamePlayerStop = stops?.Values
             .FirstOrDefault(candidate => GameReader.ToProtocol<Phase>(candidate.Phase) == command.Phase);
         if (gamePlayerStop is null)
-            return "This step does not exist";
+            return Texts.StepDoesNotExist;
         if (command.IsMine)
             gamePlayerStop.IsSetForLocalPlayer = !gamePlayerStop.IsSetForLocalPlayer;
         else
@@ -140,7 +140,7 @@ internal static class GameMenu
     {
         string line = new((text ?? "").Where(letter => !char.IsControl(letter)).Take(MaxChatLength).ToArray());
         if (string.IsNullOrWhiteSpace(line) || game.ChatChannel is null)
-            return "There is no chat";
+            return Texts.NoChat;
         game.ChatChannel.Process(ChannelActions.SendMessage(line));
         return null;
     }

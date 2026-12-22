@@ -12,6 +12,7 @@
 #include "common/icons.h"
 #include "common/theme.h"
 #include "core/interaction/prompt_text.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -79,7 +80,7 @@ void ChatPanel::_ready() {
     godot::HBoxContainer* tabs = memnew(godot::HBoxContainer);
     strip->add_child(tabs);
     godot::Label* title = memnew(godot::Label);
-    title->set_text("Chat & Game Log");
+    title->set_text(texts::ChatTitle);
     title->add_theme_font_size_override("font_size", FontSize + 1);
     title->add_theme_color_override("font_color", theme::ChatText);
     godot::Ref<godot::StyleBoxFlat> tab = boxOf(theme::ChatBackground, 0);
@@ -113,7 +114,7 @@ void ChatPanel::_ready() {
     rows->add_child(inputRow);
     inputRow_ = inputRow;
     input_ = memnew(godot::LineEdit);
-    input_->set_placeholder("Enter: write to the table");
+    input_->set_placeholder(texts::ChatPlaceholder);
     input_->set_max_length(500);
     input_->set_h_size_flags(SIZE_EXPAND_FILL);
     input_->add_theme_font_size_override("font_size", FontSize);
@@ -128,7 +129,7 @@ void ChatPanel::_ready() {
     input_->connect("text_submitted", callable_mp(this, &ChatPanel::onSubmitted));
     inputRow->add_child(input_);
     godot::Button* send = memnew(godot::Button);
-    send->set_text("SEND");
+    send->set_text(texts::ChatSend);
     send->set_focus_mode(FOCUS_NONE);
     send->add_theme_font_size_override("font_size", FontSize - 1);
     send->add_theme_color_override("font_color", {0.75F, 0.75F, 0.77F});

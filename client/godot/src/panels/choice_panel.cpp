@@ -9,6 +9,7 @@
 #include <godot_cpp/classes/v_box_container.hpp>
 
 #include "common/theme.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -33,7 +34,7 @@ void ChoicePanel::_ready() {
     godot::VBoxContainer* rows = memnew(godot::VBoxContainer);
     add_child(rows);
     search_ = memnew(godot::LineEdit);
-    search_->set_placeholder("Write a part of it. Enter takes the first one");
+    search_->set_placeholder(texts::ChoiceSearchPlaceholder);
     search_->add_theme_font_size_override("font_size", FontSize);
     search_->connect("text_changed", callable_mp(this, &ChoicePanel::onTextChanged));
     search_->connect("text_submitted", callable_mp(this, &ChoicePanel::onSubmitted));
@@ -58,7 +59,7 @@ void ChoicePanel::_ready() {
     number_->get_line_edit()->connect("gui_input", callable_mp(this, &ChoicePanel::onKey));
     numberRow_->add_child(number_);
     godot::Button* okButton = memnew(godot::Button);
-    okButton->set_text("OK");
+    okButton->set_text(texts::ChoiceOk);
     okButton->set_custom_minimum_size({100, 48});
     okButton->connect("pressed", callable_mp(this, &ChoicePanel::chooseNumber));
     numberRow_->add_child(okButton);

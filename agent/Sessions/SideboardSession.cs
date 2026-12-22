@@ -20,7 +20,7 @@ internal sealed class SideboardSession(IMatch _match)
 
     public static void RunCommand(CommandT command)
     {
-        string? refusal = _current is null ? "It is not the time to change the deck" : _current.Submit(command);
+        string? refusal = _current is null ? Texts.NotTimeToChangeDeck : _current.Submit(command);
         AgentLog.Write($"Deck submitted: {refusal ?? "OK"}");
         if (refusal is not null)
             PipeServer.Send(ProtocolWriter.ToFrame(new CommandRefusedT { Reason = refusal }));
@@ -34,7 +34,7 @@ internal sealed class SideboardSession(IMatch _match)
         {
             AgentLog.Write($"Match {_match.MatchId}: {error.Exception}");
             if (_current == this)
-                PipeServer.Send(ProtocolWriter.ToFrame(new CommandRefusedT { Reason = error.Exception?.Message ?? "MTGO refused the deck" }));
+                PipeServer.Send(ProtocolWriter.ToFrame(new CommandRefusedT { Reason = error.Exception?.Message ?? Texts.DeckRefused }));
         });
         RefreshLater();
     }

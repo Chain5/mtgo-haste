@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/v_box_container.hpp>
 
 #include "common/theme.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -32,7 +33,7 @@ void ResultsPanel::_ready() {
     godot::HBoxContainer* header = memnew(godot::HBoxContainer);
     rows->add_child(header);
     godot::Label* title = memnew(godot::Label);
-    title->set_text("Results");
+    title->set_text(texts::ResultsTitle);
     title->set_h_size_flags(SIZE_EXPAND_FILL);
     godot::Ref<godot::SystemFont> serif;
     serif.instantiate();
@@ -82,7 +83,7 @@ void ResultsPanel::_ready() {
 void ResultsPanel::show(const godot::String& text, Next next) {
     next_ = next;
     text_->set_text(text);
-    nextButton_->set_text(next == Next::Sideboarding ? "BEGIN SIDEBOARDING" : "RETURN TO LOBBY");
+    nextButton_->set_text(next == Next::Sideboarding ? texts::BeginSideboarding : texts::ReturnToLobbyButton);
     nextButton_->set_visible(next != Next::Nothing);
     set_visible(true);
 }

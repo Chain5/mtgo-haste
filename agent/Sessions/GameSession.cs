@@ -54,7 +54,7 @@ internal sealed class GameSession(IGame _game)
             return;
         }
 
-        string? refusal = _current is null || _current._isClosed ? "There is no game" : _current.Run(command);
+        string? refusal = _current is null || _current._isClosed ? Texts.NoGame : _current.Run(command);
         if (refusal is not null)
             PipeServer.Send(ProtocolWriter.ToFrame(new CommandRefusedT { Reason = refusal }));
     }
@@ -94,13 +94,13 @@ internal sealed class GameSession(IGame _game)
     {
         ReadChanges(); // Apply anything that just arrived from the server first.
         if (_isClosed)
-            return "The game is over";
+            return Texts.GameOver;
 
         string? refusal;
         if (command.Kind != CommandKind.Action)
             refusal = GameMenu.Run(_game, Stops(), command);
         else if (_gameReader.IsStale(command))
-            refusal = "The game has changed: look again";
+            refusal = Texts.GameChanged;
         else
             refusal = CommandRunner.Run(_game, command);
         WriteLine(new()

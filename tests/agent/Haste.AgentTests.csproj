@@ -11,7 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
     <Compile Include="../../protocol/generated/csharp/*.cs" LinkBase="Protocol" />
-    <Compile Include="../../agent/Reading/GameCapture.cs;../../agent/Reading/JsonText.cs;../../agent/Reading/GameReader.cs;../../agent/Reading/ActionCosts.cs;../../agent/Actions/GameActions.cs;../../agent/Actions/GameMenu.cs;../../agent/Actions/CommandRunner.cs;../../agent/Pipe/CommandReader.cs;../../agent/Sessions/SideboardDeck.cs;../../agent/AgentLog.cs;../../agent/Pipe/ProtocolWriter.cs" LinkBase="Agent" />
+    <Compile Include="../../agent/Reading/GameCapture.cs;../../agent/Reading/JsonText.cs;../../agent/Reading/GameReader.cs;../../agent/Reading/ActionCosts.cs;../../agent/Actions/GameActions.cs;../../agent/Actions/GameMenu.cs;../../agent/Actions/CommandRunner.cs;../../agent/Pipe/CommandReader.cs;../../agent/Sessions/SideboardDeck.cs;../../agent/AgentLog.cs;../../agent/Texts.cs;../../agent/Pipe/ProtocolWriter.cs" LinkBase="Agent" />
     <Reference Include="WotC.MtGO.Client.Model.Reference" HintPath="../../external/mtgo/WotC.MtGO.Client.Model.Reference.dll" />
     <Reference Include="MTGOEnumStruct" HintPath="../../external/mtgo/MTGOEnumStruct.dll" />
     <Reference Include="Mtgo.Shared.Parser.Attributes" HintPath="../../external/mtgo/Mtgo.Shared.Parser.Attributes.dll" />

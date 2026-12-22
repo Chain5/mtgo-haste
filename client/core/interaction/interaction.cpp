@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "core/interaction/prompt_text.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -39,7 +40,7 @@ std::vector<PromptButton> promptButtons(const GameState& gameState) {
     }
     for (const auto& option : gameState.game().prompt->options) {
         if (isListed(*option)) {
-            promptButtons.push_back({option.get(), 0, {"Choose"}});
+            promptButtons.push_back({option.get(), 0, {texts::Choose}});
             continue;
         }
         if (option->choices.empty()) {
@@ -317,13 +318,13 @@ std::string Interaction::text(const GameState& gameState) const {
     case Step::Idle:
         text = gameState.game().prompt ? toPlainText(gameState.game().prompt->text) : "";
         if (mustAnswerInMtgo(gameState)) {
-            text += "\n\nAnswer this one in MTGO.";
+            text += "\n\n" + std::string(texts::AnswerInMtgo);
         }
         if (!damage_.empty()) {
-            text += "\n\nStill to assign: " + std::to_string(unassignedDamage());
+            text += "\n\n" + texts::stillToAssign(unassignedDamage());
         }
         if (!order_.empty()) {
-            text += "\n\nClick the cards in the order you want, the first one first.";
+            text += "\n\n" + std::string(texts::ClickInOrder);
         }
         break;
     case Step::Action:
@@ -336,32 +337,25 @@ std::string Interaction::text(const GameState& gameState) const {
         text = command_.card_id == 0 && gameState.game().prompt ? toPlainText(gameState.game().prompt->text) : action_.name;
         break;
     case Step::Modes:
-        text = cardName_ + ": choose";
-        if (action_.mode_maximum > 1) {
-            text += action_.mode_minimum == action_.mode_maximum ? " " : " up to ";
-            text += std::to_string(action_.mode_maximum);
-        }
+        text = texts::chooseModes(cardName_, action_.mode_minimum, action_.mode_maximum);
         if (std::ranges::any_of(action_.modes, [](const auto& mode) { return mode->maximum > 1; })) {
-            text += "\n\nClick one again to choose it once more.";
+            text += "\n\n" + std::string(texts::ChooseModeAgain);
         }
         break;
     case Step::Targets:
         if (!ownTargetName_.empty()) {
-            return "Do you want to target your own " + ownTargetName_ + "?";
+            return texts::targetOwnCard(ownTargetName_);
         }
         text = toPlainText(targetSet().text);
         if (targetSet().comments.size() > chosenTargetIds_.size()) {
-            text += "\n\nNow: " + toPlainText(targetSet().comments[chosenTargetIds_.size()]);
+            text += "\n\n" + texts::nowChoose(toPlainText(targetSet().comments[chosenTargetIds_.size()]));
         }
         if (targetSet().maximum > 1 && !targetSet().is_distributed) {
-            text += "\n\nChosen: " + std::to_string(chosenTargetIds_.size());
+            text += "\n\n" + texts::chosenTargets(chosenTargetIds_.size());
         }
         if (targetSet().is_distributed) {
-            text += "\n\nAssigned: " + std::to_string(chosenTargetIds_.size());
-            if (targetSet().must_assign_all) {
-                text += " of " + std::to_string(targetSet().total_to_assign);
-            }
-            text += ". Click a target again to add one.";
+            const int total = targetSet().must_assign_all ? targetSet().total_to_assign : 0;
+            text += "\n\n" + texts::assignedTargets(chosenTargetIds_.size(), total);
         }
         break;
     }
@@ -385,7 +379,7 @@ std::vector<Interaction::Button> Interaction::buttons(const GameState& gameState
         }
         break;
     case Step::Confirm:
-        buttons.push_back({"Go on"});
+        buttons.push_back({texts::GoOn});
         break;
     case Step::Choice:
         if (!isListed(action_)) {
@@ -401,18 +395,18 @@ std::vector<Interaction::Button> Interaction::buttons(const GameState& gameState
             buttons.push_back({mark + toPlainText(mode->text)});
         }
         if (canFinishModes()) {
-            buttons.push_back({"Done", true});
+            buttons.push_back({texts::Done, true});
         }
         break;
     case Step::Targets:
         if (!ownTargetName_.empty()) {
-            buttons.push_back({"Yes"});
+            buttons.push_back({texts::Yes});
         } else if (canFinishTargetSet()) {
-            buttons.push_back({"Done", true});
+            buttons.push_back({texts::Done, true});
         }
         break;
     }
-    buttons.push_back({"Cancel"});
+    buttons.push_back({texts::Cancel});
     return buttons;
 }
 
@@ -448,7 +442,7 @@ const protocol::ActionT* Interaction::listedChoice() const {
 
 void Interaction::start(std::int32_t cardId, const protocol::ActionT& action) {
     if (action.must_use_mtgo) {
-        onRefused("Do this one in MTGO.");
+        onRefused(texts::DoThisInMtgo);
         return;
     }
     action_ = action;

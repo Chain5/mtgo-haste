@@ -5,6 +5,7 @@
 #include <godot_cpp/core/memory.hpp>
 
 #include "common/theme.h"
+#include "core/texts.h"
 
 namespace haste {
 
@@ -32,7 +33,7 @@ void StackWindow::build(godot::Control& parent, const godot::Ref<godot::Font>& t
     panel_->add_theme_stylebox_override("panel", background);
 
     godot::Label* title = memnew(godot::Label);
-    title->set_text("The Stack");
+    title->set_text(texts::StackTitle);
     title->add_theme_font_override("font", titleFont);
     title->add_theme_font_size_override("font_size", 17);
     title->add_theme_color_override("font_color", theme::Accent);
