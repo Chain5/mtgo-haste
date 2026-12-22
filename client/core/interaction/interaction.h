@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,6 +63,8 @@ public:
     // A command was sent and MTGO has not answered yet. Until it does, clicks start nothing.
     bool isWaiting() const { return answerSeconds_ > 0; }
     bool isWaitingFor(std::int32_t cardId) const { return isWaiting() && cardId == sentCardId_; }
+    // A card clicked while waiting for MTGO: the click runs when MTGO answers.
+    bool isQueued(std::int32_t cardId) const;
     bool isLegalTarget(std::int32_t targetId) const;
     int timesChosen(std::int32_t targetId) const;
     // Empty when the player is not dividing combat damage, or this target is not part of the division.
@@ -114,6 +117,21 @@ private:
     std::int32_t sentCardId_ = 0; // card of the last command sent
     double answerSeconds_ = 0; // time left to wait for the answer to the last command
     std::string notice_;
+
+    struct QueueClick {
+        std::int32_t cardId;
+        Click click;
+    };
+    static constexpr std::size_t MaxQueueClicks = 4;
+    // A second click on the same card within this time is a double click, not a second action: without this,
+    // a double click on a land would tap it and untap it.
+    static constexpr double DoubleClickSeconds = 0.25;
+
+    void useCard(const GameState& gameState, std::int32_t cardId, Click click);
+
+    std::deque<QueueClick> queuedClicks_; // clicks made while waiting, run one per answer
+    std::int32_t lastClickedId_ = 0;
+    double secondsSinceClick_ = DoubleClickSeconds;
 };
 
 } // namespace haste

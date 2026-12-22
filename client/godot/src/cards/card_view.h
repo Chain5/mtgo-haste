@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -86,6 +87,7 @@ private:
     Pose pose_;
     Pose targetPose_;
     bool hasPose_ = false;
+    std::uint64_t lastWaveFrame_ = 0;
 };
 
 } // namespace haste

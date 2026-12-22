@@ -101,8 +101,22 @@ void Interaction::clickCard(const GameState& gameState, std::int32_t cardId, Cli
         pickInOrder(cardId);
         return;
     }
+    const bool isDoubleClick = cardId == lastClickedId_ && secondsSinceClick_ < DoubleClickSeconds;
+    lastClickedId_ = cardId;
+    secondsSinceClick_ = 0;
+    if (answerSeconds_ > 0) {
+        if (!isDoubleClick && queuedClicks_.size() < MaxQueueClicks) {
+            queuedClicks_.push_back({cardId, click});
+        }
+        return;
+    }
+    useCard(gameState, cardId, click);
+}
+
+// What a click on a card does once MTGO is ready for it: right away, or when the click comes out of the queue.
+void Interaction::useCard(const GameState& gameState, std::int32_t cardId, Click click) {
     const auto card = gameState.cardsById().find(cardId);
-    if (card == gameState.cardsById().end() || card->second.actions.empty() || answerSeconds_ > 0) {
+    if (card == gameState.cardsById().end() || card->second.actions.empty()) {
         return;
     }
 
@@ -231,6 +245,7 @@ void Interaction::cancel() {
 }
 
 void Interaction::onTableChanged(const GameState& gameState) {
+    const double waitSeconds = answerSeconds_;
     cancel();
     answerSeconds_ = 0;
     // If MTGO asks the same question again, keep the changes the player made.
@@ -251,16 +266,45 @@ void Interaction::onTableChanged(const GameState& gameState) {
         cardName_.clear();
         start(0, *listed->option);
     }
+
+    // A click made while waiting runs now, on the new table. If it no longer leads straight to a command (the card has
+    // nothing left to do, or MTGO asks something), the rest of the queue was meant for another moment.
+    if (step_ != Step::Idle) {
+        queuedClicks_.clear();
+    } else if (!queuedClicks_.empty()) {
+        // MTGO hides a card's actions until the server confirms the last one, as on an attacker just declared: wait for
+        // them, until the answer times out, so that a second click on the same card is not lost.
+        const auto card = gameState.cardsById().find(queuedClicks_.front().cardId);
+        if (card != gameState.cardsById().end() && card->second.actions.empty() && waitSeconds > 0) {
+            answerSeconds_ = waitSeconds;
+            return;
+        }
+        const QueueClick queued = queuedClicks_.front();
+        queuedClicks_.pop_front();
+        useCard(gameState, queued.cardId, queued.click);
+        if (!readyCommand_) {
+            queuedClicks_.clear();
+        }
+    }
 }
 
 void Interaction::onRefused(const std::string& reason) {
     cancel();
     answerSeconds_ = 0;
     notice_ = reason;
+    queuedClicks_.clear();
 }
 
 void Interaction::advance(double seconds) {
+    if (answerSeconds_ > 0 && answerSeconds_ <= seconds) {
+        queuedClicks_.clear(); // no answer came: the queued clicks would land on a table the player no longer expects
+    }
     answerSeconds_ = std::max(0.0, answerSeconds_ - seconds);
+    secondsSinceClick_ += seconds;
+}
+
+bool Interaction::isQueued(std::int32_t cardId) const {
+    return std::ranges::find(queuedClicks_, cardId, &QueueClick::cardId) != queuedClicks_.end();
 }
 
 std::optional<protocol::CommandT> Interaction::takeCommand() {

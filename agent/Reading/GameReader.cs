@@ -29,12 +29,29 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
     private int _readChatCount;
     private ulong _sequence;
     private bool _canSpellsCostLess; // True when a permanent on the battlefield may reduce spell costs.
+    private readonly Dictionary<int, ulong> _cardSequences = []; // the last update that changed each card
+    private (int Turn, Phase Phase, byte ActiveSeat, byte PrioritySeat) _step;
+    private ulong _stepSequence; // the last update that changed the turn, the phase or who acts
 
     /// <summary>
     /// Sequence number of the last update that changed the prompt or a card. Clients compare against it to know whether
     /// their command still matches the table; later updates only change clocks and player totals.
     /// </summary>
     public ulong TableSequence { get; private set; }
+
+    /// <summary>
+    /// Whether the table changed under this command since the client sent it. An answer to the prompt (card 0) is stale
+    /// after any change: an OK meant for one spell would let the next one resolve. A card's action is stale only when that
+    /// card changed, or the step did. Each action of MTGO changes the table twice, once at once and once when the server
+    /// confirms it, so a fast click on another card (the next land, the next attacker) would otherwise always be stale.
+    /// </summary>
+    public bool IsStale(CommandT command)
+    {
+        if (command.CardId == 0)
+            return command.Sequence < TableSequence;
+        ulong cardSequence = _cardSequences.TryGetValue(command.CardId, out ulong sequence) ? sequence : ulong.MaxValue; // gone
+        return command.Sequence < Math.Max(cardSequence, _stepSequence);
+    }
 
     /// <summary>The rules text behind each requested picture, keyed by CardT.PictureId.</summary>
     public Dictionary<int, string> PictureTexts { get; } = [];
@@ -88,6 +105,11 @@ public sealed class GameReader(IGame _game, IGamePlayerStopsCollection? _stops =
         update.Sequence = ++_sequence;
         if (update.Game is not null || update.Cards.Count > 0 || update.RemovedCardIds.Count > 0)
             TableSequence = _sequence;
+        update.Cards.ForEach(card => _cardSequences[card.Id] = _sequence);
+        update.RemovedCardIds.ForEach(cardId => _cardSequences.Remove(cardId));
+        (int, Phase, byte, byte) step = (gameInfo.Turn, gameInfo.Phase, gameInfo.ActiveSeat, gameInfo.PrioritySeat);
+        if (step != _step)
+            (_step, _stepSequence) = (step, _sequence);
         return update;
     }
 

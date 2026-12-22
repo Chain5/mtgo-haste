@@ -35,6 +35,8 @@ internal sealed class GameSession(IGame _game)
     private FileStream? _frameWriter;
     private bool _isClosed;
     private bool _isReadPending;
+    private long _lastFlushMs;
+    private bool _isCaptureOn;
 
     /// <summary>Sends the current game to a client that has just connected.</summary>
     public static void SendSnapshot()
@@ -97,7 +99,7 @@ internal sealed class GameSession(IGame _game)
         string? refusal;
         if (command.Kind != CommandKind.Action)
             refusal = GameMenu.Run(_game, Stops(), command);
-        else if (command.Sequence < _gameReader.TableSequence) // Stale: an OK meant for one spell would let the next one resolve.
+        else if (_gameReader.IsStale(command))
             refusal = "The game has changed: look again";
         else
             refusal = CommandRunner.Run(_game, command);
@@ -146,7 +148,8 @@ internal sealed class GameSession(IGame _game)
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss}-game{_game.Id}");
             _frameWriter = File.Create(path + ".frames");
-            _captureWriter = new StreamWriter(path + ".jsonl") { AutoFlush = true };
+            _captureWriter = new StreamWriter(path + ".jsonl");
+            _isCaptureOn = File.Exists(Path.Combine(AgentLog.Folder, "capture.on"));
             _clock.Start();
             AgentLog.Write($"Following {path}");
             // Launch the client only for a live game the player is in (MTGO also lists other people's open matches):
@@ -172,13 +175,27 @@ internal sealed class GameSession(IGame _game)
         if (update is not null)
             Publish(update);
 
-        AgentLog.Guard(() =>
+        if (_isCaptureOn)
         {
-            foreach (string change in _gameCapture.ReadChanges())
-                _captureWriter.WriteLine(change);
-        });
+            AgentLog.Guard(() =>
+            {
+                foreach (string change in _gameCapture.ReadChanges())
+                    _captureWriter.WriteLine(change);
+            });
+        }
 
         WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
+
+        // Once a second at most: if MTGO crashes, the recording loses at most its last second.
+        if (_clock.ElapsedMilliseconds - _lastFlushMs >= 1000)
+        {
+            _lastFlushMs = _clock.ElapsedMilliseconds;
+            AgentLog.Guard(() =>
+            {
+                _captureWriter.Flush();
+                _frameWriter!.Flush();
+            });
+        }
     }
 
     // A finished game stays open, because its prompt still offers to draw a card or reveal the hand. The next game closes it.
@@ -191,7 +208,6 @@ internal sealed class GameSession(IGame _game)
         AgentLog.Guard(() =>
         {
             _frameWriter!.Write(frame, 0, frame.Length);
-            _frameWriter.Flush();
         });
 
         if (_current is null || _current._isClosed || (_current != this && _current.IsOver && !IsOver))
