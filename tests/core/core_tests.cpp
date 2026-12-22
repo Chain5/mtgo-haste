@@ -210,6 +210,15 @@ TEST_CASE("lays out the table") {
     REQUIRE(moved.stackArea.y == 300);
     REQUIRE(moved.stackArea.height == 260);
     REQUIRE(haste::contains(moved.stackArea, placementOf(moved, 8).x, placementOf(moved, 8).y));
+    // A narrow window too short for both cards stacks them, and still shows the top of the one behind, as in MTGO.
+    REQUIRE(placementOf(moved, 9).x == placementOf(moved, 8).x);
+    REQUIRE(placementOf(moved, 9).y - placementOf(moved, 8).y >= 0.1F * placementOf(moved, 8).height);
+    // A wide window shows them side by side, the newest on the right.
+    const haste::TableLayout wideStack = haste::layoutTable(stateOf(update), Width, Height, {}, 0, {}, haste::Rect{300, 300, 600, 260});
+    REQUIRE(placementOf(wideStack, 9).y == placementOf(wideStack, 8).y);
+    REQUIRE(placementOf(wideStack, 9).x - placementOf(wideStack, 8).x >= placementOf(wideStack, 8).width);
+    const haste::CardPlacement& newest = placementOf(wideStack, 9);
+    REQUIRE(haste::contains(wideStack.stackArea, newest.x + newest.width / 2 - 1, newest.y)); // still inside the window
     const haste::TableLayout outside = haste::layoutTable(stateOf(update), Width, Height, {}, 0, {}, haste::Rect{5000, -50, 200, 260});
     REQUIRE(outside.stackArea.x + outside.stackArea.width <= Width);
     REQUIRE(outside.stackArea.y >= outside.titleBar.height);

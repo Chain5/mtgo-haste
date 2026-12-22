@@ -27,6 +27,7 @@ constexpr float GroupOffset = 0.15F; // fraction of a slot: identical permanents
 constexpr float StackTitleHeight = 32;
 constexpr float MinStackWidth = 120;
 constexpr float MinStackHeight = 100;
+constexpr float StackOffset = 0.3F; // in the stack window's column, fraction of a card's height between two cards
 
 using Cards = std::vector<const protocol::CardT*>;
 
@@ -148,19 +149,30 @@ public:
         return cards.empty() ? 0 : placePile(Cards{cards.back()}, area);
     }
 
-    // Cards stacked vertically, the newest in front and lowest.
-    void placeColumn(const Cards& cards, const Rect& area) {
+    // As MTGO does in its stack window: side by side, the newest on the right, when the area is wide enough to show the
+    // cards bigger that way; otherwise in a column, the newest in front and lowest, each card behind keeping at least its
+    // name in sight. Centered in the area.
+    void placeStack(const Cards& cards, const Rect& area) {
         if (cards.empty()) {
             return;
         }
-        const float cardWidth = std::min(area.width, area.height * CardRatio);
-        const float cardHeight = cardWidth / CardRatio;
+        constexpr float MinPeek = 0.12F; // fraction of a card's height: its title bar
         const auto gapCount = static_cast<float>(cards.size() - 1);
-        const float step = gapCount == 0 ? 0 : std::min(cardHeight * 0.3F, (area.height - cardHeight) / gapCount);
-        float y = area.y + cardHeight / 2;
+        const float columnHeight = std::min(area.width / CardRatio, area.height / (1 + gapCount * MinPeek));
+        const float rowHeight = std::min(area.height, (area.width - gapCount * Margin) / (static_cast<float>(cards.size()) * CardRatio));
+        const bool isRow = rowHeight > columnHeight;
+        const float cardHeight = std::max(columnHeight, rowHeight);
+        const float cardWidth = cardHeight * CardRatio;
+        // From the center of one card to the center of the next.
+        const float step = isRow ? cardWidth + Margin
+            : gapCount == 0     ? 0
+                                : std::min(cardHeight * StackOffset, (area.height - cardHeight) / gapCount);
+        const float length = (isRow ? cardWidth : cardHeight) + gapCount * step;
+        float x = isRow ? area.x + (area.width - length + cardWidth) / 2 : area.x + area.width / 2;
+        float y = isRow ? area.y + area.height / 2 : area.y + (area.height - length + cardHeight) / 2;
         for (const protocol::CardT* card : cards) {
-            placements_.push_back({card->id, area.x + area.width / 2, y, cardWidth, cardHeight, false});
-            y += step;
+            placements_.push_back({card->id, x, y, cardWidth, cardHeight, false});
+            (isRow ? x : y) += step;
         }
     }
 
@@ -437,7 +449,6 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
 
     // A window over the battlefields, tall enough for its cards until the player resizes it.
     if (!stack.empty()) {
-        constexpr float StackOffset = 0.3F; // fraction of a card's height, as in placeColumn
         const float defaultWidth = centerWidth * 0.15F;
         const float cardHeight = (defaultWidth - 2 * Margin) / CardRatio;
         const float defaultHeight = StackTitleHeight + cardHeight * (1 + StackOffset * static_cast<float>(stack.size() - 1)) + 2 * Margin;
@@ -448,7 +459,7 @@ TableLayout layoutTable(const GameState& gameState, float width, float height, s
         window.y = std::clamp(window.y, top, height - window.height);
         layout.stackArea = window;
         layout.firstStackCard = layout.cards.size();
-        placer.placeColumn(stack, inset({window.x, window.y + StackTitleHeight - Margin, window.width, window.height - StackTitleHeight + Margin}));
+        placer.placeStack(stack, inset({window.x, window.y + StackTitleHeight - Margin, window.width, window.height - StackTitleHeight + Margin}));
     }
     placer.placeRow(shown, inset({fieldX, top + bodyHeight * 0.3F, fieldWidth, bodyHeight * 0.3F}));
     if (openCards != nullptr) {
