@@ -36,6 +36,7 @@ internal sealed class GameSession(IGame _game)
     private FileStream? _frameWriter;
     private bool _isClosed;
     private bool _isReadPending;
+    private long _lastFlushMs;
 
     /// <summary>Sends the current game to a client that has just connected.</summary>
     public static void SendSnapshot()
@@ -147,7 +148,7 @@ internal sealed class GameSession(IGame _game)
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss}-game{_game.Id}");
             _frameWriter = File.Create(path + ".frames");
-            _captureWriter = new StreamWriter(path + ".jsonl") { AutoFlush = true };
+            _captureWriter = new StreamWriter(path + ".jsonl");
             _clock.Start();
             AgentLog.Write($"Following {path}");
             // Launch the client only for a live game the player is in (MTGO also lists other people's open matches):
@@ -183,6 +184,17 @@ internal sealed class GameSession(IGame _game)
         }
 
         WriteLine(new() { ["read"] = update?.Sequence, ["ms"] = _clock.ElapsedMilliseconds, ["costMs"] = readMs });
+
+        // Once a second at most: if MTGO crashes, the recording loses at most its last second.
+        if (_clock.ElapsedMilliseconds - _lastFlushMs >= 1000)
+        {
+            _lastFlushMs = _clock.ElapsedMilliseconds;
+            AgentLog.Guard(() =>
+            {
+                _captureWriter.Flush();
+                _frameWriter!.Flush();
+            });
+        }
     }
 
     // A finished game stays open, because its prompt still offers to draw a card or reveal the hand. The next game closes it.
@@ -195,7 +207,6 @@ internal sealed class GameSession(IGame _game)
         AgentLog.Guard(() =>
         {
             _frameWriter!.Write(frame, 0, frame.Length);
-            _frameWriter.Flush();
         });
 
         if (_current is null || _current._isClosed || (_current != this && _current.IsOver && !IsOver))
