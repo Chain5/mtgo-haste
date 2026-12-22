@@ -66,7 +66,7 @@ constexpr const char* Shortcuts =
     "Ctrl (hold)\tKeep priority after this action\n"
     "Ctrl + Z\tUndo\n"
     "W (hold)\tA click on a card takes its mana\n"
-    "Z or Q (hold)\tThe card under the mouse, as big as it can be\n"
+    "Q (hold)\tThe card under the mouse, as big as it can be\n"
     "Enter\tWrite in the chat\n"
     "Esc\tCancel\n"
     "F1\tThis list\n"

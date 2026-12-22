@@ -123,7 +123,7 @@ void SideboardPanel::refresh() {
     noteLabel_->set_text(sideboard.isSubmitted()      ? godot::String("Deck submitted. Waiting for the next game")
                          : !sideboard.refusal().empty() ? godot::String::utf8(sideboard.refusal().c_str())
                          : hasToFix                     ? godot::String(problem.c_str())
-                             : godot::String("Click: move a copy to the other side.   Shift + click: move all of them.   Right click (hold) or Z: see it big."));
+                             : godot::String("Click: move a copy to the other side.   Shift + click: move all of them.   Right click (hold) or Q: see it big."));
     noteLabel_->add_theme_color_override("font_color", sideboard.isSubmitted() ? Accent : hasToFix ? Warning : Grey);
     undoButton_->set_disabled(sideboard.isSubmitted() || !sideboard.hasChanged());
     submitButton_->set_disabled(sideboard.isSubmitted() || !problem.empty());
