@@ -95,6 +95,14 @@ Check(gameReader.LastSnapshot() is { Sequence: 2, Cards.Count: 4 }, "a new clien
 Check(gameReader.TableSequence == 2, "a card that changed makes older answers stale");
 FakeObject.Of(opponent)["Life"] = 16;
 Check(gameReader.ReadUpdate()!.Sequence == 3 && gameReader.TableSequence == 2, "a life total or a clock does not");
+int otherCardId = snapshot.Cards.First(card => card.Id is not 4 and not 2).Id;
+Check(gameReader.IsStale(new() { Sequence = 1 }), "an answer to the prompt is stale after any card changed");
+Check(gameReader.IsStale(new() { CardId = 4, Sequence = 1 }), "so is an action of the card that changed");
+Check(!gameReader.IsStale(new() { CardId = otherCardId, Sequence = 1 }), "but not an action of another card: the next land, the next attacker");
+Check(gameReader.IsStale(new() { CardId = 2, Sequence = 3 }), "nor can a card that is gone act");
+FakeObject.Of(game)["CurrentPhase"] = GamePhase.Draw;
+gameReader.ReadUpdate();
+Check(gameReader.IsStale(new() { CardId = otherCardId, Sequence = 3 }), "a new step makes every action stale");
 
 // A token's rules text exists only in the game, not in its card definition.
 IGameCard clue = FakeCard(50, "Clue Token", localPlayer, CardZone.Battlefield);

@@ -99,7 +99,7 @@ internal sealed class GameSession(IGame _game)
         string? refusal;
         if (command.Kind != CommandKind.Action)
             refusal = GameMenu.Run(_game, Stops(), command);
-        else if (command.Sequence < _gameReader.TableSequence) // Stale: an OK meant for one spell would let the next one resolve.
+        else if (_gameReader.IsStale(command))
             refusal = "The game has changed: look again";
         else
             refusal = CommandRunner.Run(_game, command);

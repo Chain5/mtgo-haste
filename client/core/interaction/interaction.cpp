@@ -245,6 +245,7 @@ void Interaction::cancel() {
 }
 
 void Interaction::onTableChanged(const GameState& gameState) {
+    const double waitSeconds = answerSeconds_;
     cancel();
     answerSeconds_ = 0;
     // If MTGO asks the same question again, keep the changes the player made.
@@ -271,6 +272,13 @@ void Interaction::onTableChanged(const GameState& gameState) {
     if (step_ != Step::Idle) {
         queuedClicks_.clear();
     } else if (!queuedClicks_.empty()) {
+        // MTGO hides a card's actions until the server confirms the last one, as on an attacker just declared: wait for
+        // them, until the answer times out, so that a second click on the same card is not lost.
+        const auto card = gameState.cardsById().find(queuedClicks_.front().cardId);
+        if (card != gameState.cardsById().end() && card->second.actions.empty() && waitSeconds > 0) {
+            answerSeconds_ = waitSeconds;
+            return;
+        }
         const QueueClick queued = queuedClicks_.front();
         queuedClicks_.pop_front();
         useCard(gameState, queued.cardId, queued.click);

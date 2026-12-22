@@ -1119,6 +1119,35 @@ TEST_CASE("runs the clicks made while waiting") {
     REQUIRE_FALSE(interaction.takeCommand()); // a refusal drops the queue
 }
 
+TEST_CASE("a second click on the same card waits for its actions") {
+    protocol::ActionT action;
+    action.id = 4;
+    const haste::GameState gameState = stateOf(tableWithAction(action));
+    protocol::UpdateT busyUpdate = tableWithAction(action);
+    busyUpdate.cards.back()->actions.clear(); // as MTGO shows an attacker until the server confirms it
+    const haste::GameState busyState = stateOf(busyUpdate);
+    haste::Interaction interaction;
+    interaction.clickCard(gameState, 20);
+    REQUIRE(interaction.takeCommand());
+    interaction.advance(1);
+    interaction.clickCard(gameState, 20);
+
+    interaction.onTableChanged(busyState);
+    REQUIRE_FALSE(interaction.takeCommand());
+    REQUIRE(interaction.isQueued(20));
+    REQUIRE(interaction.isWaiting());
+    interaction.onTableChanged(gameState); // the server confirmed: the card can act again
+    REQUIRE(interaction.takeCommand()->action_id == 4);
+
+    interaction.advance(1);
+    interaction.clickCard(gameState, 20);
+    interaction.onTableChanged(busyState);
+    interaction.advance(haste::Interaction::AnswerTimeoutSeconds); // the actions never came back
+    REQUIRE_FALSE(interaction.isQueued(20));
+    interaction.onTableChanged(gameState);
+    REQUIRE_FALSE(interaction.takeCommand());
+}
+
 } // namespace
 
 int main(int argumentCount, char** arguments) {
